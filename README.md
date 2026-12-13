@@ -1,6 +1,6 @@
 # SharePoint Article Manager
 
-> \[!IMPORTANT\] **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
+[!IMPORTANT] **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
 
 SharePoint Article Manager is a "What You See is What You Get" (WYSIWYG) visual text editor for SharePoint specific Markdown files. The application offers a simple, desktop based, Word-Like experience for creating and editing Markdown files specifically for the upcoming [SharePoint Knowledge Base](https://support.microsoft.com/en-us/sharepoint/knowledge-base/get-started-with-sharepoint-knowledge-base) document library feature. It is targeted at non-technical users such as content managers, human resources, marketing, business administration, etc. It does not require you to know or learn Markdown to write your KB articles.
 
@@ -18,7 +18,7 @@ SharePoint Article Manager is a "What You See is What You Get" (WYSIWYG) visual 
 - Find and Replace (One, All, Ignore One, Ignore All), with exact ("term") and wildcard (term\*) searches
 - Import a Microsoft Word document (.docx) as a new page (File tab), also with Pandoc. Its pictures are saved to a folder beside it, ready to upload to SharePoint, and anything a page cannot hold (merged table cells, footnotes, underlining) is converted and listed after the import
 - Export as Microsoft Word (.docx), OpenDocument Text (.odt), PDF or HTML, using [Pandoc](https://pandoc.org) (installed separately)
-- Exported PDF documents are WCAG and PDF/UA compliant. 
+- Exported PDF documents are WCAG and PDF/UA compliant.
 - Theme Manager (Settings): text themes for your organization's branding, with the font, color, weight and size of Headings 1–6 and Paragraph, applied to the visual editor and to exports. SharePoint's look is the built-in theme, and themes can be shared as JSON files
 - Windows native spell check in the Visual and Markdown editors, with ignored words kept in each document's own `KBArticleManagerDictionary` property
 - Document properties (YAML front matter), dictionary and file properties on one page
