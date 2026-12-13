@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "kb-editor"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "comrak",
  "raw-window-handle",

@@ -109,6 +109,8 @@ assets/              the app icon (article-manager*),
                      as SVG, the exe/window .ico (embedded by build.rs) and PNGs for the title bar and About;
                      and the Fluent icon font for the ribbon and menus, FluentSystemIcons-Regular.ttf (MIT,
                      same license), copied beside the exe by build.rs
+design/app-icon/     the icon's purple sources, colour options, explorations and the script that rebuilds
+                     the assets/ icon files in any colour (see its README)
 tools/bindgen/       regenerates src/winui/bindings.rs (see filter.txt)
 tools/webview-bindgen/ regenerates src/webview/bindings.rs (see filter.txt)
 vendor/windows-reactor/  windows-reactor 0.100 with the patches listed below
