@@ -143,7 +143,7 @@ impl Editor {
         let changed = before.as_deref() != name.as_deref();
         if changed {
             super::document_theme::set(&mut self.properties, name.as_deref());
-            self.dirty = true;
+            self.keep_change();
         }
         if let Some(name) = &name {
             self.status = format!("Applied the theme {name} to this document");

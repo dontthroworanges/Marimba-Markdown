@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 /// How many files are remembered.
-const MAX: usize = 10;
+pub const MAX: usize = 10;
 
 pub fn load() -> Vec<PathBuf> {
     list_path()

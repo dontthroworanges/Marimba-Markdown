@@ -346,13 +346,52 @@ const KbCodeBlock = CodeBlock.extend({
   },
 });
 
-/** Tables keep their columns' Markdown alignment, which the page does not show. */
+/** A cell's column alignment from Markdown (`:--`, `:-:`, `--:`), shown on the page. Every cell
+ * of a column has it, so it moves with the column when columns are added or removed; the app
+ * reads it from the header row (see `table` in src/bridge.rs). */
+const cellAlign = {
+  align: {
+    default: null,
+    parseHTML: (element) => element.style.textAlign || null,
+    renderHTML: (attributes) => (attributes.align ? { style: `text-align: ${attributes.align}` } : {}),
+  },
+};
+const KbTableCell = TableCell.extend({ addAttributes() { return { ...this.parent?.(), ...cellAlign }; } });
+const KbTableHeader = TableHeader.extend({ addAttributes() { return { ...this.parent?.(), ...cellAlign }; } });
+
+/** Keeps each table a Markdown table after any edit: its first row the header and the only one,
+ * and every cell aligned as its column's header cell is. (A row added above the header becomes
+ * the header; a row added below takes the column's alignment.) */
+const tableShapeKey = new PluginKey('tableShape');
 const KbTable = Table.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      alignments: { default: [], parseHTML: () => [], renderHTML: () => ({}) },
-    };
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() || []),
+      new Plugin({
+        key: tableShapeKey,
+        appendTransaction: (transactions, _old, state) => {
+          if (!transactions.some((tr) => tr.docChanged)) return null;
+          const { tableHeader, tableCell } = state.schema.nodes;
+          const tr = state.tr;
+          state.doc.descendants((node, pos) => {
+            if (node.type.name !== 'table') return true;
+            const header = node.firstChild;
+            node.forEach((row, rowOffset, rowIndex) => {
+              row.forEach((cell, cellOffset, column) => {
+                const type = rowIndex === 0 ? tableHeader : tableCell;
+                const align = rowIndex === 0 ? cell.attrs.align : (header.maybeChild(column)?.attrs.align ?? null);
+                if (cell.type !== type || cell.attrs.align !== align) {
+                  tr.setNodeMarkup(pos + 1 + rowOffset + 1 + cellOffset, type, { ...cell.attrs, align });
+                }
+              });
+            });
+            return false;
+          });
+          // Undone with the edit it follows (history joins appended transactions to it).
+          return tr.docChanged ? tr : null;
+        },
+      }),
+    ];
   },
 });
 
@@ -462,8 +501,8 @@ const extensions = [
   TaskItem.configure({ nested: true }),
   KbTable.configure({ resizable: false }),
   TableRow,
-  TableHeader,
-  TableCell,
+  KbTableHeader,
+  KbTableCell,
   PageLink,
   sourceInline({ name: 'mathInline', className: 'math-inline', tip: 'Equation (double-click to edit)' }),
   sourceInline({ name: 'rawInline', className: 'raw-inline', tip: 'Markdown kept as written (double-click to edit)' }),
@@ -483,17 +522,48 @@ let settings = { zoom: 1, fit: false, darkPage: false, theme: {}, cursorSpace: 3
 /** Blank page added at the end after a heading jump, so the last heading can reach the top. */
 let reachRoom = false;
 
+// Unsaved changes: the page compares what it shows with what was last saved, so undoing back to
+// it leaves no unsaved changes. `savedDoc` is the visual page as saved; `savedSource` the
+// Markdown view's text as saved, or as it was shown while the page had no changes. Null: not
+// known (changes made before the view was shown), so only a save clears them.
+let savedDoc = null;
+let savedSource = null;
+/** The Markdown the app last gave the Markdown view (see `showSource`). */
+let shownSource = null;
+/** What each `get` for a save sent, by id, until the app says it is saved (see `saved`). */
+const sent = new Map();
+
+/** Tells the app whether the page differs from the saved file, when that changes. */
 function markDirty() {
-  if (!dirty) {
-    dirty = true;
-    post({ type: 'changed' });
+  const now = mode === 'source'
+    ? savedSource === null || source.value !== savedSource
+    : !editor || savedDoc === null || !editor.state.doc.eq(savedDoc);
+  if (now !== dirty) {
+    dirty = now;
+    post({ type: now ? 'changed' : 'unchanged' });
   }
 }
 
-/** A fresh editor for each document, so undo starts empty. */
-function open(doc) {
-  editor?.destroy();
+/** The app saved what `get` `id` sent: that is what the page compares with now. */
+function saved(id) {
+  const what = sent.get(id);
+  sent.clear();
+  // The app counts the page as saved; tell it if the page has changed since.
   dirty = false;
+  if (what?.doc) savedDoc = what.doc;
+  if (what?.markdown !== undefined) {
+    // The visual page under the Markdown view matches the file too if the text is as shown.
+    savedDoc = what.markdown === shownSource ? editor?.state.doc ?? null : null;
+    savedSource = what.markdown;
+  }
+  markDirty();
+}
+
+/** A fresh editor for each document, so undo starts empty. `changed`: it differs from the saved
+ * file already (the Markdown view's changes, shown in the visual view). */
+function open(doc, changed = false) {
+  editor?.destroy();
+  dirty = changed;
   reachRoom = false;
   // Tiptap keeps a paragraph at the end of the page, to type in after a table or a list, say. Left
   // to add it, it would do so as an edit, and a page just opened would have unsaved changes.
@@ -532,6 +602,9 @@ function open(doc) {
       placeTableTools();
     },
   });
+  savedDoc = changed ? null : editor.state.doc;
+  savedSource = null;
+  sent.clear();
   applySettings();
   findMatches();
   sendIdle();
@@ -632,7 +705,223 @@ function visualState() {
     hasSelection: !empty,
     selectedText: selected,
     caret: from,
+    table: tableState(),
+    link: linkState(),
   };
+}
+
+/** The link at the cursor, for the ribbon's Link tab: a web link's address or a page link's
+ * page, and its text. Null when the cursor or selection is not in a single link. */
+function linkState() {
+  const at = linkAt();
+  if (!at) return null;
+  const text = editor.state.doc.textBetween(at.from, at.to, ' ', ' ');
+  return at.mark.type.name === 'link'
+    ? { kind: 'web', href: at.mark.attrs.href || '', text }
+    : { kind: 'page', href: at.mark.attrs.page || '', text };
+}
+
+/** The link (web or page) the selection is in, and the range of text it covers: next to each
+ * other, text with the same link is one link. A cursor at either edge of a link is in it, as in
+ * Word. */
+function linkAt(state = editor.state) {
+  const { selection } = state;
+  const { $from, from, to } = selection;
+  if (!(selection instanceof TextSelection) || !$from.parent.inlineContent) return null;
+  const parent = $from.parent;
+  const isLink = (mark) => mark.type.name === 'link' || mark.type.name === 'pageLink';
+  // The child after the cursor, else (at a link's end) the one before.
+  let index = $from.index();
+  let child = parent.maybeChild(index);
+  let mark = child?.marks.find(isLink);
+  if (!mark && $from.textOffset === 0 && index > 0) {
+    index -= 1;
+    child = parent.child(index);
+    mark = child.marks.find(isLink);
+  }
+  if (!mark) return null;
+  // Its range: the children around it with the same mark.
+  let childStart = 0;
+  for (let i = 0; i < index; i++) childStart += parent.child(i).nodeSize;
+  let rangeFrom = childStart;
+  for (let i = index - 1; i >= 0 && mark.isInSet(parent.child(i).marks); i--) {
+    rangeFrom -= parent.child(i).nodeSize;
+  }
+  let rangeTo = childStart + child.nodeSize;
+  for (let i = index + 1; i < parent.childCount && mark.isInSet(parent.child(i).marks); i++) {
+    rangeTo += parent.child(i).nodeSize;
+  }
+  const start = $from.start();
+  const range = { mark, from: start + rangeFrom, to: start + rangeTo };
+  return from >= range.from && to <= range.to ? range : null;
+}
+
+/** The Link tab's commands (see `LinkCommand` in src/app/mod.rs). */
+function linkCommand(command) {
+  const at = linkAt();
+  if (!at) return false;
+  const chain = () => editor.chain().focus();
+  switch (command.action) {
+    // Before Edit Link: the whole link, which the dialog's text then replaces.
+    case 'select': return chain().setTextSelection({ from: at.from, to: at.to }).run();
+    case 'remove':
+      return chain().command(({ tr }) => {
+        tr.removeMark(at.from, at.to, at.mark.type);
+        return true;
+      }).run();
+    default: return false;
+  }
+}
+
+/** The table the cursor is in, for the ribbon's Table Layout tab: where in it, its size, and
+ * the column's alignment. Null outside a table. */
+function tableState() {
+  const at = tableAt();
+  if (!at) return null;
+  return {
+    row: at.row,
+    column: at.column,
+    rows: at.table.childCount,
+    columns: at.table.firstChild.childCount,
+    align: at.table.firstChild.maybeChild(at.column)?.attrs.align || 'none',
+  };
+}
+
+/** The innermost table at the selection's start: the node, its position and depth, and the row
+ * and column of the cell. A cell selection starts at the edge of its first cell. */
+function tableAt(state = editor.state) {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name !== 'table') continue;
+    const row = $from.index(depth);
+    const column = $from.depth > depth ? $from.index(depth + 1) : 0;
+    return { table: $from.node(depth), pos: $from.before(depth), depth, row, column };
+  }
+  return null;
+}
+
+/** The position of each cell in the table at `tablePos`, by row then column. */
+function cellPositions(table, tablePos) {
+  const rows = [];
+  table.forEach((row, rowOffset) => {
+    const cells = [];
+    row.forEach((_cell, cellOffset) => cells.push(tablePos + 1 + rowOffset + 1 + cellOffset));
+    rows.push(cells);
+  });
+  return rows;
+}
+
+/** The columns the selection covers in the table at the cursor: every one a cell selection
+ * spans, or the cursor's. */
+function selectedColumns(at) {
+  const columns = new Set([at.column]);
+  // A cell selection's cells: each one's position is in its row, before the cell.
+  editor.state.selection.forEachCell?.((_cell, pos) => {
+    const $cell = editor.state.doc.resolve(pos);
+    if ($cell.depth === at.depth + 1 && $cell.before(at.depth) === at.pos) columns.add($cell.index());
+  });
+  return [...columns];
+}
+
+/** Table Layout's commands (see `TableCommand` in src/app/mod.rs). */
+function tableCommand(command) {
+  const at = tableAt();
+  if (!at) return false;
+  const chain = () => editor.chain().focus();
+  const cells = cellPositions(at.table, at.pos);
+  const last = (list) => list[list.length - 1];
+  switch (command.action) {
+    case 'rowAbove': return chain().addRowBefore().run();
+    case 'rowBelow': return chain().addRowAfter().run();
+    case 'columnLeft': return chain().addColumnBefore().run();
+    case 'columnRight': return chain().addColumnAfter().run();
+    // The last row or column goes with its table, as in Word.
+    case 'deleteRow': return chain().deleteRow().run() || chain().deleteTable().run();
+    case 'deleteColumn': return chain().deleteColumn().run() || chain().deleteTable().run();
+    case 'deleteTable': return chain().deleteTable().run();
+    case 'selectCell': return chain().setCellSelection({ anchorCell: cells[at.row][at.column] }).run();
+    case 'selectRow': return chain().setCellSelection({ anchorCell: cells[at.row][0], headCell: last(cells[at.row]) }).run();
+    case 'selectColumn': return chain().setCellSelection({ anchorCell: cells[0][at.column], headCell: last(cells)[at.column] }).run();
+    case 'selectTable': return chain().setCellSelection({ anchorCell: cells[0][0], headCell: last(last(cells)) }).run();
+    case 'align': {
+      const align = command.align === 'none' ? null : command.align;
+      const columns = selectedColumns(at);
+      return chain().command(({ tr }) => {
+        for (const row of cells) {
+          for (const column of columns) {
+            const pos = row[column];
+            const cell = pos !== undefined && tr.doc.nodeAt(pos);
+            if (cell) tr.setNodeMarkup(pos, undefined, { ...cell.attrs, align });
+          }
+        }
+        return true;
+      }).run();
+    }
+    case 'split': return splitTable(at);
+    case 'sort': return sortTable(at, command.descending);
+    case 'toText': return tableToText(at, command.separator);
+    default: return false;
+  }
+}
+
+/** Word's Split Table: the cursor's row and those below it become a table of their own, its
+ * first row the header, with an empty paragraph between the two for the cursor. */
+function splitTable(at) {
+  if (at.row === 0) return false;
+  const { schema } = editor.state;
+  const rows = [];
+  at.table.forEach((row) => rows.push(row));
+  const first = at.table.type.create(at.table.attrs, rows.slice(0, at.row));
+  const second = at.table.type.create(at.table.attrs, rows.slice(at.row));
+  const paragraph = schema.nodes.paragraph.create();
+  return editor.chain().focus().command(({ tr }) => {
+    tr.replaceWith(at.pos, at.pos + at.table.nodeSize, [first, paragraph, second]);
+    tr.setSelection(TextSelection.create(tr.doc, at.pos + first.nodeSize + 1));
+    return true;
+  }).run();
+}
+
+/** Sorts the rows under the header by the cursor's column: text compared as people read it,
+ * numbers by value. */
+function sortTable(at, descending) {
+  const rows = [];
+  at.table.forEach((row) => rows.push(row));
+  const [header, ...body] = rows;
+  if (body.length < 2) return false;
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const key = (row) => row.maybeChild(at.column)?.textContent.trim() ?? '';
+  const sorted = [...body].sort((a, b) => collator.compare(key(a), key(b)) * (descending ? -1 : 1));
+  if (sorted.every((row, index) => row === body[index])) return true;
+  const start = at.pos + 1 + header.nodeSize;
+  return editor.chain().focus().command(({ tr }) => {
+    tr.replaceWith(start, at.pos + at.table.nodeSize - 1, sorted);
+    return true;
+  }).run();
+}
+
+/** Word's Convert to Text: a paragraph for each row, its cells' text separated by tabs or
+ * commas. Formatting in the cells stays. */
+function tableToText(at, separator) {
+  const { schema } = editor.state;
+  const between = schema.text(separator === 'comma' ? ', ' : '\t');
+  const paragraphs = [];
+  at.table.forEach((row) => {
+    const inline = [];
+    row.forEach((cell, _offset, column) => {
+      if (column > 0) inline.push(between);
+      cell.forEach((block, _blockOffset, index) => {
+        if (index > 0) inline.push(schema.text(' '));
+        if (block.isTextblock) block.content.forEach((node) => inline.push(node));
+        else if (block.textContent) inline.push(schema.text(block.textContent));
+      });
+    });
+    paragraphs.push(schema.nodes.paragraph.create(null, inline));
+  });
+  return editor.chain().focus().command(({ tr }) => {
+    tr.replaceWith(at.pos, at.pos + at.table.nodeSize, paragraphs);
+    tr.setSelection(TextSelection.create(tr.doc, at.pos + 1));
+    return true;
+  }).run();
 }
 
 function sourceState() {
@@ -815,6 +1104,8 @@ function run(command) {
       sendIdle();
       break;
     case 'focus': editor.commands.focus(); break;
+    case 'table': tableCommand(command); break;
+    case 'linkAction': linkCommand(command); break;
     default: log(`unknown command ${command.name}`); return false;
   }
   return true;
@@ -1297,6 +1588,9 @@ function showSource(markdown) {
   tableTools.hidden = true;
   source.hidden = false;
   source.value = markdown;
+  shownSource = markdown;
+  // Without changes, this text is the file as saved; with them, only a save says what is.
+  savedSource = dirty ? null : markdown;
   sourceWordsTo([]);
   spellingCopy.hidden = false;
   fit(source);
@@ -1348,6 +1642,8 @@ function showVisual() {
   spellingCopy.hidden = true;
   visual.hidden = false;
   editor?.commands.focus();
+  // The visual page as it was: changed or not as it was then.
+  markDirty();
   reportState();
   sendIdle();
 }
@@ -1652,7 +1948,7 @@ host?.addEventListener('message', (event) => {
   switch (message.type) {
     case 'load':
       if (mode === 'source') showVisual();
-      open(message.doc);
+      open(message.doc, !!message.changed);
       if (message.focus !== false) editor.commands.focus('start');
       window.scrollTo(0, 0);
       break;
@@ -1676,6 +1972,11 @@ host?.addEventListener('message', (event) => {
         else reply.parts = editor ? accessibilityParts() : [];
       }
       else reply.doc = editor ? editor.getJSON() : null;
+      // What a save would write, to compare with once it is saved. (Gets for other uses, such
+      // as export, are never saved: keep only the latest few.)
+      if (sent.size >= 8) sent.delete(sent.keys().next().value);
+      if (message.what === 'markdown') sent.set(message.id, { markdown: source.value });
+      else if (message.what === 'doc' && editor) sent.set(message.id, { doc: editor.state.doc });
       post(reply);
       break;
     }
@@ -1695,7 +1996,7 @@ host?.addEventListener('message', (event) => {
     case 'replaceAll':
       replaceRanges(collectMatches().map(({ from, to }) => ({ from, to, text: message.text })));
       break;
-    case 'saved': dirty = false; break;
+    case 'saved': saved(message.id); break;
     case 'watchUse': watchUse = message.on; break;
     case 'menu': post({ type: 'menu', id: message.id, ...menuState() }); break;
     case 'focus':

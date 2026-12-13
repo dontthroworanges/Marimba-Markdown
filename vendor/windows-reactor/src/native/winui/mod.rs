@@ -432,25 +432,18 @@ fn build_menu_items(
             } => {
                 let item = MenuFlyoutItem::new().map_err(native_error)?;
                 item.SetText(label).map_err(native_error)?;
-                // Vendored addition: an icon from XAML path markup, as `PathIcon` views draw.
-                if let Some(path) = icon {
-                    let type_name = TypeName {
-                        name: "Microsoft.UI.Xaml.Media.Geometry".into(),
-                        kind: TypeKind::Metadata,
-                    };
-                    let value =
-                        windows_reference::IReference::<windows_core::HSTRING>::from(path.as_str());
-                    let geometry = XamlBindingHelper::ConvertValue(&type_name, &value)
-                        .and_then(|value| value.cast::<Geometry>())
-                        .map_err(native_error)?;
-                    let path_icon = bindings::PathIcon::new().map_err(native_error)?;
-                    path_icon.SetData(&geometry).map_err(native_error)?;
+                // Vendored addition (kb-editor patch): an icon, a `FontIcon` glyph as the app's
+                // icon views are, given the app's font as they are (`font_icon_created`).
+                if let Some(glyph) = icon {
+                    let font_icon = bindings::FontIcon::new().map_err(native_error)?;
+                    font_icon.SetGlyph(glyph).map_err(native_error)?;
+                    font_icon_created(&font_icon);
                     // Full size (20 pixels), as the app's ribbon icons are. The item's template
                     // puts the icon in a 16-pixel Viewbox, which would shrink it: drawn at 20 but
                     // asking for 16 (a negative margin all round), it is drawn unscaled, centered
                     // on the slot, spilling 2 pixels past each side. The label stays where the
                     // template puts it (28 in), 10 pixels from the icon.
-                    let element = path_icon.cast::<IFrameworkElement>().map_err(native_error)?;
+                    let element = font_icon.cast::<IFrameworkElement>().map_err(native_error)?;
                     element.SetWidth(MENU_ICON_SIZE).map_err(native_error)?;
                     element.SetHeight(MENU_ICON_SIZE).map_err(native_error)?;
                     let spill = (MENU_ICON_SIZE - 16.0) / 2.0;
@@ -462,7 +455,7 @@ fn build_menu_items(
                             bottom: -spill,
                         })
                         .map_err(native_error)?;
-                    item.SetIcon(&path_icon.cast::<IconElement>().map_err(native_error)?)
+                    item.SetIcon(&font_icon.cast::<IconElement>().map_err(native_error)?)
                         .map_err(native_error)?;
                 }
                 item.cast::<IControl>()

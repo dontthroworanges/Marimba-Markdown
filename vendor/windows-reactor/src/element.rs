@@ -646,7 +646,7 @@ pub enum MenuItem {
         key: Key,
         label: String,
         enabled: bool,
-        /// Vendored addition: an icon, as XAML path markup for a `PathIcon` (20 pixels).
+        /// Vendored addition: an icon, a `FontIcon` glyph (20 pixels).
         icon: Option<String>,
     },
     Separator {
@@ -680,11 +680,12 @@ impl MenuItem {
         }
     }
 
-    /// Vendored addition: gives a command item an icon, as XAML path markup for a `PathIcon`
-    /// (drawn for 20 pixels). Separators and submenus are left as they are.
-    pub fn with_icon(mut self, path: impl Into<String>) -> Self {
+    /// Vendored addition: gives a command item an icon, a `FontIcon` glyph in the app's icon
+    /// font (see `set_font_icon_setup`), drawn at 20 pixels. Separators and submenus are left
+    /// as they are.
+    pub fn with_icon(mut self, glyph: impl Into<String>) -> Self {
         if let Self::Item { icon, .. } = &mut self {
-            *icon = Some(path.into());
+            *icon = Some(glyph.into());
         }
         self
     }

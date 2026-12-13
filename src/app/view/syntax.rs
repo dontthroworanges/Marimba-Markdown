@@ -122,7 +122,7 @@ impl Editor {
                 Button::new()
                     .style(ButtonStyle::Subtle)
                     .on_click(context.message(Msg::Command(Command::ToggleSyntax)))
-                    .content(symbol(Symbol::Cancel))
+                    .content(glyph(icons::DISMISS))
                     .tooltip("Close Markdown Syntax")
                     .in_column(1),
             ));

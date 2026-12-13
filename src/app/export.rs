@@ -189,7 +189,7 @@ impl Editor {
 }
 
 /// Puts text on the clipboard; whether that worked.
-fn copy_text(text: &str) -> bool {
+pub(super) fn copy_text(text: &str) -> bool {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn OpenClipboard(window: isize) -> i32;

@@ -51,7 +51,7 @@ impl Editor {
                     .tag(tag)
                     .is_selected(item == category)
                     .slots([
-                        SlotView::new(NavigationViewItemSlot::Icon, path_icon(icon, 20.0)),
+                        SlotView::new(NavigationViewItemSlot::Icon, fluent_icon(icon, 20.0)),
                         SlotView::new(NavigationViewItemSlot::Content, TextBlock::new().text(name)),
                     ]),
             )

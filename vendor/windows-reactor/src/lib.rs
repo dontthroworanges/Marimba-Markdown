@@ -21,6 +21,27 @@ pub(crate) fn perf_log(line: std::fmt::Arguments) {
         _ = writeln!(file, "        [reactor] {line}");
     }
 }
+/// kb-editor patch: what the application does to each native `FontIcon` Reactor makes, for
+/// `FontIcon` views and `MenuItem::with_icon` alike, such as giving it an icon font of its own
+/// (Reactor's `FontIcon` has no font family). Set once, before the first window.
+static FONT_ICON_SETUP: std::sync::OnceLock<fn(&windows_core::IInspectable)> =
+    std::sync::OnceLock::new();
+
+/// kb-editor patch: sets what is done to each native `FontIcon` as it is made (see
+/// `FONT_ICON_SETUP`). Only the first call counts.
+pub fn set_font_icon_setup(setup: fn(&windows_core::IInspectable)) {
+    _ = FONT_ICON_SETUP.set(setup);
+}
+
+/// kb-editor patch: a native `FontIcon` was just made.
+pub(crate) fn font_icon_created(icon: &impl windows_core::Interface) {
+    if let Some(setup) = FONT_ICON_SETUP.get()
+        && let Ok(icon) = icon.cast::<windows_core::IInspectable>()
+    {
+        setup(&icon);
+    }
+}
+
 mod element;
 mod generated;
 mod native;

@@ -1,6 +1,6 @@
 [package]
 name = "kb-editor"
-version = "0.7.4"
+version = "0.7.6"
 edition = "2024"
 rust-version = "1.95"
 description = "SharePoint Article Manager: a native Markdown editor for SharePoint Knowledge Base articles"
@@ -34,9 +34,10 @@ members = [".", "tools/bindgen", "tools/webview-bindgen"]
 # wraps long tooltips (`Tooltip::text`), which are cut off otherwise, and keeps all the lines of
 # a multi-line TextBox's text (`TextBoxAcceptsReturn` is set before it). DropDownButton takes
 # `resource_overrides` as Button does, for the Share button's accent fill, and a menu item can
-# have an icon (`MenuItem::with_icon`, XAML path markup), for the Share menu, drawn at the
+# have an icon (`MenuItem::with_icon`, a glyph of the Fluent icon font), for the Share menu, drawn at the
 # ribbon's 20 pixels rather than WinUI's 16. A Border can
 # animate its child in with a ContentThemeTransition (`Border::content_transition`), for the
-# selected tab's underline.
+# selected tab's underline. Each native FontIcon is handed to the app as it is made
+# (`set_font_icon_setup`), which gives it the Fluent icon font beside the exe.
 [patch.crates-io]
 windows-reactor = { path = "vendor/windows-reactor" }

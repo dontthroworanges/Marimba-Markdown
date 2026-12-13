@@ -14,11 +14,11 @@ const THEME_BOX_WIDTH: f64 = 190.0;
 /// The chevron that switches the layout, with its margin.
 pub(super) const CHEVRON_WIDTH: f64 = 48.0;
 
-/// A command's icon: Fluent path markup sized for 20 pixels (see `icons`), kept as a
+/// A command's icon: a Fluent icon font glyph, drawn at 20 pixels (see `icons`), kept as a
 /// description so it can be drawn in either layout.
 #[derive(Clone, Copy)]
 enum Icon {
-    Path(&'static str),
+    Glyph(&'static str),
     /// Its work is under way.
     Busy,
 }
@@ -26,7 +26,7 @@ enum Icon {
 impl Icon {
     fn view(self) -> View {
         match self {
-            Self::Path(data) => path_icon(data, 20.0),
+            Self::Glyph(glyph) => fluent_icon(glyph, 20.0),
             Self::Busy => ProgressRing::new()
                 .is_indeterminate(true)
                 .is_active(true)
@@ -131,6 +131,8 @@ impl Editor {
             Tab::Review => self.review_groups(),
             Tab::View => self.view_groups(context),
             Tab::Help => help_groups(),
+            Tab::TableLayout => self.table_layout_groups(context),
+            Tab::Link => self.link_groups(),
         };
         match self.ribbon_layout {
             RibbonLayout::SingleLine => single_line(context, groups),
@@ -164,8 +166,8 @@ impl Editor {
                     .slot(
                         ViewboxSlot::Child,
                         glyph(match self.ribbon_layout {
-                            RibbonLayout::Classic => "\u{E70E}",
-                            RibbonLayout::SingleLine => "\u{E70D}",
+                            RibbonLayout::Classic => icons::CHEVRON_UP,
+                            RibbonLayout::SingleLine => icons::CHEVRON_DOWN,
                         }),
                     )
                     .tooltip("Ribbon layout"),
@@ -193,7 +195,7 @@ impl Editor {
                 vec![
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::NEW_PAGE),
+                            Icon::Glyph(icons::NEW_PAGE),
                             "New Document",
                             "Start a new document in its own window (Ctrl+N)",
                             Command::New,
@@ -202,7 +204,7 @@ impl Editor {
                     ),
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::OPEN),
+                            Icon::Glyph(icons::OPEN),
                             "Open…",
                             "Open a Markdown file (Ctrl+O)",
                             Command::Open,
@@ -213,7 +215,7 @@ impl Editor {
                     // Only a page saved to a file has a name to change.
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::RENAME),
+                            Icon::Glyph(icons::RENAME),
                             "Rename…",
                             "Rename the open file",
                             Command::Rename,
@@ -228,11 +230,11 @@ impl Editor {
                 Shape::Large,
                 tools([
                     // Greyed out while the file on disk already matches the page.
-                    Tool::new(Icon::Path(icons::SAVE), "Save", "Save (Ctrl+S)", Command::Save)
+                    Tool::new(Icon::Glyph(icons::SAVE), "Save", "Save (Ctrl+S)", Command::Save)
                         .enabled(self.dirty)
                         .labeled(),
                     Tool::new(
-                        Icon::Path(icons::SAVE_AS),
+                        Icon::Glyph(icons::SAVE_AS),
                         "Save As…",
                         "Save to a new file (Ctrl+Shift+S)",
                         Command::SaveAs,
@@ -246,7 +248,7 @@ impl Editor {
                 vec![
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::IMPORT),
+                            Icon::Glyph(icons::IMPORT),
                             if self.importing.is_none() { "Import" } else { "Importing…" },
                             "Open a Word document (.docx) as a new page",
                             Command::Import,
@@ -263,7 +265,7 @@ impl Editor {
                 Shape::Large,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::VIEW_ONLINE),
+                        Icon::Glyph(icons::VIEW_ONLINE),
                         "View Online",
                         "Open the file in OneDrive or SharePoint in your browser",
                         Command::Cloud(cloud::Action::ViewOnline),
@@ -271,7 +273,7 @@ impl Editor {
                     .enabled(self.synced)
                     .labeled(),
                     Tool::new(
-                        Icon::Path(icons::VERSION_HISTORY),
+                        Icon::Glyph(icons::VERSION_HISTORY),
                         "Version History",
                         "See and restore earlier versions of the file kept by OneDrive or \
                          SharePoint",
@@ -285,7 +287,7 @@ impl Editor {
                 "Properties",
                 Shape::Large,
                 tools([Tool::new(
-                    Icon::Path(icons::PROPERTIES),
+                    Icon::Glyph(icons::PROPERTIES),
                     "Document Properties",
                     "The document's properties, its dictionary, and its file's details",
                     Command::Properties,
@@ -295,25 +297,39 @@ impl Editor {
         ]
     }
 
-    /// Open recent, beside Open: a menu of the files opened or saved lately.
+    /// Open recent, beside Open: a list of the files opened or saved lately, as a menu looks.
+    /// Each row shows an X at its right while the pointer is over it, to take that file off the
+    /// list. A flyout rather than a menu: a menu's items cannot hold a button.
     fn recent_button(&self, context: &mut ViewContext<Self>) -> Item {
-        let files = || {
-            self.recent
-                .iter()
-                .enumerate()
-                .map(|(index, path)| (index, recent::label(index, path)))
-        };
-        let mut menu: Vec<MenuItem> = files()
-            .map(|(index, label)| MenuItem::item(format!("recent-{index}"), label))
-            .collect();
-        if menu.is_empty() {
-            menu.push(MenuItem::disabled("none", "No recent files"));
-        } else {
-            menu.push(MenuItem::separator("separator"));
-            menu.push(MenuItem::item("clear", CLEAR_RECENT));
-        }
-        let mut entries: Vec<Entry> = files()
-            .map(|(index, label)| Entry::command(&label, Command::OpenRecent(index), true, false))
+        let label = "Open Recent";
+        // No tooltips in or on a flyout (Reactor refuses them there): the button's is set
+        // natively (`RECENT_TIP`, see `hook_recent_button`).
+        let (button, width) = self.dropdown_button(
+            Button::new()
+                .element_ref(&self.recent_button)
+                .on_click(context.message(Msg::RecentOpened)),
+            Icon::Glyph(icons::RECENT),
+            label,
+            None,
+            true,
+        );
+        let button = button.flyout_with(
+                Flyout::rich(self.recent_list(context))
+                    .placement(FlyoutPlacement::BottomEdgeAlignedLeft),
+            );
+        // In the "More" menu: the files and Clear list, as a menu.
+        let mut entries: Vec<Entry> = self
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                Entry::command(
+                    &recent::label(index, path),
+                    Command::OpenRecent(index),
+                    true,
+                    false,
+                )
+            })
             .collect();
         entries.push(Entry::command(
             CLEAR_RECENT,
@@ -321,14 +337,104 @@ impl Editor {
             !self.recent.is_empty(),
             false,
         ));
-        self.menu_button(
-            Icon::Path(icons::RECENT),
-            "Open Recent",
-            "Open a file you opened or saved lately",
-            true,
-            Menu::new(menu, context.callback(Msg::OpenRecent)),
-            entries,
+        Item::new(
+            // In a container of its own, so switching tabs replaces it whole, with its list.
+            Border::new().content(button),
+            width,
+            vec![Entry::Submenu {
+                label: label.to_string(),
+                entries,
+            }],
         )
+    }
+
+    /// Open recent's list: a row for each file, then Clear list.
+    fn recent_list(&self, context: &mut ViewContext<Self>) -> View {
+        // As in SharePoint Search Explorer's recent queries: the row is one highlight, with a
+        // small X at its right end (24 pixels square; its padding is taken off natively).
+        const REMOVE_SIZE: f64 = 24.0;
+        if self.recent.is_empty() {
+            return TextBlock::new()
+                .text("No recent files")
+                .foreground(MUTED)
+                .margin(Thickness::xy(8.0, 6.0))
+                .into();
+        }
+        let mut rows: Vec<(String, View)> = Vec::new();
+        for (index, path) in self.recent.iter().enumerate() {
+            let name = TextBlock::new()
+                .text(recent::label(index, path))
+                .text_trimming(TextTrimming::CharacterEllipsis)
+                .max_lines(1)
+                .vertical_alignment(VerticalAlignment::Center)
+                .grid_column(0);
+            // The X: in every row, so it is mounted, and its padding gone, before it shows; seen
+            // and clickable only while the pointer is over the row. A button in the row's
+            // button: a click on it is its own, and opens nothing.
+            let hovered = self.recent_hover == Some(index);
+            let mut remove = Button::new().style(ButtonStyle::Subtle);
+            if let Some((reference, _)) = self.recent_removes.get(index) {
+                remove = remove.element_ref(reference);
+            }
+            let remove = remove
+                .width(REMOVE_SIZE)
+                .height(REMOVE_SIZE)
+                .min_width(0.0)
+                .min_height(0.0)
+                .vertical_alignment(VerticalAlignment::Center)
+                .opacity(if hovered { 1.0 } else { 0.0 })
+                .is_enabled(hovered)
+                .automation_name(format!("Remove {} from the list", recent::label(index, path)))
+                .on_click(context.message(Msg::Command(Command::RemoveRecent(index))))
+                .grid_column(1)
+                .content(fluent_icon(icons::DISMISS, 12.0));
+            let open = Button::new()
+                .style(ButtonStyle::Subtle)
+                .horizontal_alignment(HorizontalAlignment::Stretch)
+                .horizontal_content_alignment(HorizontalAlignment::Stretch)
+                .on_click(context.message(Msg::RecentChosen(Command::OpenRecent(index))))
+                .content(
+                    Grid::new()
+                        .columns([GridLength::STAR, GridLength::Pixel(REMOVE_SIZE)])
+                        .column_spacing(8.0)
+                        .children((name, remove)),
+                );
+            let row = Border::new()
+                // A fill, even a clear one, so the row has the pointer wherever it is in it.
+                .background(Color {
+                    a: 0,
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                })
+                .on_pointer_entered(context.callback(move |_| Msg::RecentHover(index)))
+                .on_pointer_exited(context.callback(move |_| Msg::RecentLeft(index)))
+                .content(open);
+            rows.push((format!("{index}-{}", path.display()), row.into()));
+        }
+        rows.push((
+            "divider".to_string(),
+            Border::new()
+                .background(DIVIDER)
+                .height(1.0)
+                .margin(Thickness::xy(4.0, 4.0))
+                .into(),
+        ));
+        rows.push((
+            "clear".to_string(),
+            Button::new()
+                .style(ButtonStyle::Subtle)
+                .horizontal_alignment(HorizontalAlignment::Stretch)
+                .horizontal_content_alignment(HorizontalAlignment::Left)
+                .on_click(context.message(Msg::RecentChosen(Command::ClearRecent)))
+                .content(TextBlock::new().text(CLEAR_RECENT))
+                .into(),
+        ));
+        StackPanel::new()
+            .min_width(280.0)
+            .max_width(480.0)
+            .keyed_children(rows)
+            .into()
     }
 
     /// Export As: a menu of the formats the page can be exported in.
@@ -343,7 +449,7 @@ impl Editor {
             .map(|&(label, format)| Entry::command(label, Command::Export(format), ready, false))
             .collect();
         self.menu_button(
-            if ready { Icon::Path(icons::EXPORT) } else { Icon::Busy },
+            if ready { Icon::Glyph(icons::EXPORT) } else { Icon::Busy },
             if ready { "Export As" } else { "Exporting…" },
             "Save a copy of the page in another format",
             ready,
@@ -362,12 +468,34 @@ impl Editor {
         menu: Menu,
         entries: Vec<Entry>,
     ) -> Item {
+        let (button, width) = self.dropdown_button(Button::new(), icon, label, Some(tip), enabled);
+        Item::new(
+            // In a container of its own, so switching tabs replaces it whole, with its menu.
+            Border::new().content(button.menu(menu)),
+            width,
+            vec![Entry::Submenu {
+                label: label.to_string(),
+                entries,
+            }],
+        )
+    }
+
+    /// `button` with a chevron under or beside its name, for a menu or a list to open below it,
+    /// and its width.
+    fn dropdown_button(
+        &self,
+        button: Button,
+        icon: Icon,
+        label: &str,
+        tip: Option<&str>,
+        enabled: bool,
+    ) -> (View, f64) {
         let chevron = Viewbox::new()
             .width(10.0)
             .height(10.0)
-            .slot(ViewboxSlot::Child, glyph("\u{E70D}"));
+            .slot(ViewboxSlot::Child, glyph(icons::CHEVRON_DOWN));
         let icon = icon.view();
-        let button = Button::new().style(ButtonStyle::Subtle).is_enabled(enabled);
+        let button = button.style(ButtonStyle::Subtle).is_enabled(enabled);
         let (button, content, width) = match self.ribbon_layout {
             RibbonLayout::SingleLine => (
                 button.height(34.0),
@@ -398,19 +526,12 @@ impl Editor {
                 f64::max(56.0, 24.0 + text_width(label, 12.0)),
             ),
         };
-        let button = button
-            // Reactor crashes on a tooltip around a view with a menu, so the content carries it.
-            .content(content.tooltip(tip))
-            .menu(menu);
-        Item::new(
-            // In a container of its own, so switching tabs replaces it whole, with its menu.
-            Border::new().content(button),
-            width,
-            vec![Entry::Submenu {
-                label: label.to_string(),
-                entries,
-            }],
-        )
+        // Reactor crashes on a tooltip around a view with a menu, so the content carries it.
+        let content: View = match tip {
+            Some(tip) => content.tooltip(tip),
+            None => content.into(),
+        };
+        (button.content(content), width)
     }
 
     fn home_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
@@ -478,7 +599,7 @@ impl Editor {
             }],
         );
         let theme_manager = Tool::new(
-            Icon::Path(icons::THEMES),
+            Icon::Glyph(icons::THEMES),
             "Theme Manager",
             "Theme Manager: make, change, import and export text themes",
             Command::ThemeManager,
@@ -494,14 +615,14 @@ impl Editor {
                 Shape::Stack,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::UNDO),
+                        Icon::Glyph(icons::UNDO),
                         "Undo",
                         "Undo (Ctrl+Z)",
                         Command::Undo,
                     )
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::REDO),
+                        Icon::Glyph(icons::REDO),
                         "Redo",
                         "Redo (Ctrl+Y)",
                         Command::Redo,
@@ -524,42 +645,42 @@ impl Editor {
                 Shape::Rows,
                 tools([
                     inline(
-                        Icon::Path(icons::BOLD),
+                        Icon::Glyph(icons::BOLD),
                         "Bold",
                         "Bold (Ctrl+B)",
                         state.bold,
                         InlineCommand::Bold,
                     ),
                     inline(
-                        Icon::Path(icons::ITALIC),
+                        Icon::Glyph(icons::ITALIC),
                         "Italic",
                         "Italic (Ctrl+I)",
                         state.italic,
                         InlineCommand::Italic,
                     ),
                     inline(
-                        Icon::Path(icons::STRIKETHROUGH),
+                        Icon::Glyph(icons::STRIKETHROUGH),
                         "Strikethrough",
                         "Strikethrough (Ctrl+Shift+X)",
                         state.strikethrough,
                         InlineCommand::Strikethrough,
                     ),
                     inline(
-                        Icon::Path(icons::HIGHLIGHT),
+                        Icon::Glyph(icons::HIGHLIGHT),
                         "Highlight",
                         "Highlight (Ctrl+Shift+H)",
                         state.highlight,
                         InlineCommand::Highlight,
                     ),
                     inline(
-                        Icon::Path(icons::INLINE_CODE),
+                        Icon::Glyph(icons::INLINE_CODE),
                         "Inline code",
                         "Inline code (Ctrl+Alt+C)",
                         state.code,
                         InlineCommand::Code,
                     ),
                     inline(
-                        Icon::Path(icons::MATH),
+                        Icon::Glyph(icons::MATH),
                         "Inline equation",
                         "Inline equation",
                         false,
@@ -572,7 +693,7 @@ impl Editor {
                 Shape::Rows,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::BULLETS),
+                        Icon::Glyph(icons::BULLETS),
                         "Bulleted list",
                         "Bulleted list (Ctrl+Shift+L)",
                         Command::List(ListKind::Bullet),
@@ -580,7 +701,7 @@ impl Editor {
                     .active(state.list == Some(ListKind::Bullet))
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::NUMBERED),
+                        Icon::Glyph(icons::NUMBERED),
                         "Numbered list",
                         "Numbered list",
                         Command::List(ListKind::Numbered),
@@ -588,7 +709,7 @@ impl Editor {
                     .active(state.list == Some(ListKind::Numbered))
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::TASKS),
+                        Icon::Glyph(icons::TASKS),
                         "Task list",
                         "Task list",
                         Command::List(ListKind::Task { checked: false }),
@@ -596,7 +717,7 @@ impl Editor {
                     .active(task)
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::MARK_DONE),
+                        Icon::Glyph(icons::MARK_DONE),
                         "Mark task done",
                         "Mark task done / not done",
                         Command::ToggleDone,
@@ -604,14 +725,14 @@ impl Editor {
                     .active(done)
                     .enabled(on && task),
                     Tool::new(
-                        Icon::Path(icons::OUTDENT),
+                        Icon::Glyph(icons::OUTDENT),
                         "Decrease list level",
                         "Decrease list level (Shift+Tab)",
                         Command::Outdent,
                     )
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::INDENT),
+                        Icon::Glyph(icons::INDENT),
                         "Increase list level",
                         "Increase list level (Tab)",
                         Command::Indent,
@@ -620,7 +741,7 @@ impl Editor {
                     // A button of its own, as in the web editor: on in a quote, and back to a
                     // paragraph when pressed there.
                     Tool::new(
-                        Icon::Path(icons::QUOTE),
+                        Icon::Glyph(icons::QUOTE),
                         "Quote",
                         "Quote",
                         Command::Kind(if state.kind == ParagraphKind::Quote {
@@ -638,14 +759,14 @@ impl Editor {
                 Shape::Large,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::LINK),
+                        Icon::Glyph(icons::LINK),
                         "Link",
                         "Link (Ctrl+K)",
                         Command::Link,
                     )
                     .enabled(on),
                     Tool::new(
-                        Icon::Path(icons::PAGE_LINK),
+                        Icon::Glyph(icons::PAGE_LINK),
                         "Page link",
                         "Link to a page – [[Page name]]",
                         Command::PageLink,
@@ -668,7 +789,7 @@ impl Editor {
                 "Tables",
                 Shape::Large,
                 tools([insert(
-                    Icon::Path(icons::TABLE),
+                    Icon::Glyph(icons::TABLE),
                     "Table",
                     "Insert a table",
                     Insert::Table,
@@ -679,13 +800,13 @@ impl Editor {
                 Shape::Large,
                 tools([
                     insert(
-                        Icon::Path(icons::PICTURE),
+                        Icon::Glyph(icons::PICTURE),
                         "Picture",
                         "Insert a picture",
                         Insert::Image,
                     ),
                     insert(
-                        Icon::Path(icons::VIDEO),
+                        Icon::Glyph(icons::VIDEO),
                         "Video",
                         "Insert a video",
                         Insert::Video,
@@ -697,25 +818,25 @@ impl Editor {
                 Shape::Large,
                 tools([
                     insert(
-                        Icon::Path(icons::CODE_BLOCK),
+                        Icon::Glyph(icons::CODE_BLOCK),
                         "Code block",
                         "Insert a code block",
                         Insert::Code,
                     ),
                     insert(
-                        Icon::Path(icons::FLOWCHART),
+                        Icon::Glyph(icons::FLOWCHART),
                         "Diagram",
                         "Insert a Mermaid diagram",
                         Insert::Mermaid,
                     ),
                     insert(
-                        Icon::Path(icons::MATH),
+                        Icon::Glyph(icons::MATH),
                         "Equation",
                         "Insert an equation",
                         Insert::Equation,
                     ),
                     insert(
-                        Icon::Path(icons::DIVIDER),
+                        Icon::Glyph(icons::DIVIDER),
                         "Divider",
                         "Insert a divider",
                         Insert::Divider,
@@ -727,7 +848,7 @@ impl Editor {
                 Shape::Large,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::LINK),
+                        Icon::Glyph(icons::LINK),
                         "Link",
                         "Link (Ctrl+K)",
                         Command::Link,
@@ -735,7 +856,7 @@ impl Editor {
                     .enabled(on)
                     .labeled(),
                     Tool::new(
-                        Icon::Path(icons::PAGE_LINK),
+                        Icon::Glyph(icons::PAGE_LINK),
                         "Page link",
                         "Link to a page – [[Page name]]",
                         Command::PageLink,
@@ -745,6 +866,237 @@ impl Editor {
                 ]),
             ),
         ]
+    }
+
+    /// Word's Table Layout tab, while the cursor is in a table: what a Markdown table can do.
+    /// Word's Draw, Cell Size and cell merging have no place in Markdown (a table there has
+    /// no drawn borders, sizes or merged cells), so they are left out; alignment is the
+    /// column's, which Markdown keeps.
+    fn table_layout_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
+        let table = self.selection.table.filter(|_| self.mode == Mode::Visual);
+        let on = table.is_some();
+        let state = table.unwrap_or_default();
+        let tool = |icon, label, tip, command| {
+            Tool::new(Icon::Glyph(icon), label, tip, Command::Table(command))
+                .enabled(on)
+                .labeled()
+        };
+        // Pressing the alignment already on puts the column back to none, as Markdown has.
+        let align = |icon, label, tip, alignment| {
+            let active = on && state.align == alignment;
+            Tool::new(
+                Icon::Glyph(icon),
+                label,
+                tip,
+                Command::Table(TableCommand::Align(if active {
+                    Alignment::None
+                } else {
+                    alignment
+                })),
+            )
+            .active(active)
+            .enabled(on)
+            .labeled()
+        };
+        let select = self.table_menu(
+            context,
+            icons::TABLE_SELECT,
+            "Select",
+            "Select the cell, column, row or whole table",
+            on,
+            &[
+                TableCommand::SelectCell,
+                TableCommand::SelectColumn,
+                TableCommand::SelectRow,
+                TableCommand::SelectTable,
+            ],
+        );
+        let delete = self.table_menu(
+            context,
+            icons::TABLE_DELETE,
+            "Delete",
+            "Delete rows, columns or the table",
+            on,
+            &[
+                TableCommand::DeleteColumn,
+                TableCommand::DeleteRow,
+                TableCommand::DeleteTable,
+            ],
+        );
+        let sort = self.table_menu(
+            context,
+            icons::SORT,
+            "Sort",
+            "Sort the rows under the header row by this column",
+            on && state.rows > 2,
+            &[
+                TableCommand::Sort { descending: false },
+                TableCommand::Sort { descending: true },
+            ],
+        );
+        let to_text = self.table_menu(
+            context,
+            icons::TO_TEXT,
+            "Convert to Text",
+            "Turn the table into paragraphs, a line for each row",
+            on,
+            &[
+                TableCommand::ToText { commas: false },
+                TableCommand::ToText { commas: true },
+            ],
+        );
+        vec![
+            Group::new("Table", Shape::Large, vec![Control::Button(select)]),
+            Group::new(
+                "Rows & Columns",
+                Shape::Large,
+                vec![
+                    Control::Button(delete),
+                    Control::Tool(tool(
+                        icons::ROW_ABOVE,
+                        "Insert Row Above",
+                        "Add a row directly above the row the cursor is in. Above the header \
+                         row, the new row becomes the header row",
+                        TableCommand::RowAbove,
+                    )),
+                    Control::Tool(tool(
+                        icons::ROW_BELOW,
+                        "Insert Row Below",
+                        "Add a row directly below the row the cursor is in",
+                        TableCommand::RowBelow,
+                    )),
+                    Control::Tool(tool(
+                        icons::COLUMN_LEFT,
+                        "Insert Column Left",
+                        "Add a column directly to the left of the column the cursor is in",
+                        TableCommand::ColumnLeft,
+                    )),
+                    Control::Tool(tool(
+                        icons::COLUMN_RIGHT,
+                        "Insert Column Right",
+                        "Add a column directly to the right of the column the cursor is in",
+                        TableCommand::ColumnRight,
+                    )),
+                ],
+            ),
+            Group::new(
+                "Split",
+                Shape::Large,
+                tools([tool(
+                    icons::TABLE_SPLIT,
+                    "Split Table",
+                    "Split the table in two: this row becomes the header row of the second \
+                     table. (Markdown tables cannot merge or split cells.)",
+                    TableCommand::Split,
+                )
+                .enabled(on && state.row > 0)]),
+            ),
+            Group::new(
+                "Alignment",
+                Shape::Large,
+                tools([
+                    align(
+                        icons::ALIGN_LEFT,
+                        "Align Left",
+                        "Align the column's text to the left",
+                        Alignment::Left,
+                    ),
+                    align(
+                        icons::ALIGN_CENTER,
+                        "Center",
+                        "Center the column's text",
+                        Alignment::Center,
+                    ),
+                    align(
+                        icons::ALIGN_RIGHT,
+                        "Align Right",
+                        "Align the column's text to the right",
+                        Alignment::Right,
+                    ),
+                ]),
+            ),
+            Group::new(
+                "Data",
+                Shape::Large,
+                vec![Control::Button(sort), Control::Button(to_text)],
+            ),
+        ]
+    }
+
+    /// The Link tab, while the cursor is in a link: the commands of Word's right-click menu
+    /// for a hyperlink. A page link (`[[Page name]]`) has no address to open.
+    fn link_groups(&self) -> Vec<Group> {
+        let link = self.link.as_ref().filter(|_| self.mode == Mode::Visual);
+        let on = link.is_some();
+        let web = link.is_some_and(|link| !link.page);
+        let tool = |icon, label, tip, command| {
+            Tool::new(Icon::Glyph(icon), label, tip, Command::LinkAction(command))
+                .enabled(on)
+                .labeled()
+        };
+        vec![Group::new(
+            "Link",
+            Shape::Large,
+            tools([
+                tool(
+                    icons::LINK_EDIT,
+                    "Edit Link",
+                    "Change the link's address or page, or its text (Ctrl+K)",
+                    LinkCommand::Edit,
+                ),
+                tool(
+                    icons::LINK_OPEN,
+                    "Open Link",
+                    "Open the link's address in your browser (or Ctrl+click the link)",
+                    LinkCommand::Open,
+                )
+                .enabled(web),
+                tool(
+                    icons::LINK_COPY,
+                    "Copy Link",
+                    "Copy the link's address, or a page link's page name, to the clipboard",
+                    LinkCommand::Copy,
+                ),
+                tool(
+                    icons::LINK_REMOVE,
+                    "Remove Link",
+                    "Remove the link and keep its text",
+                    LinkCommand::Remove,
+                ),
+            ]),
+        )]
+    }
+
+    /// A Table Layout button with a menu of table commands, named as in `TABLE_MENUS`.
+    fn table_menu(
+        &self,
+        context: &mut ViewContext<Self>,
+        icon: &'static str,
+        label: &str,
+        tip: &str,
+        enabled: bool,
+        commands: &[TableCommand],
+    ) -> Item {
+        let choices: Vec<(&str, TableCommand)> = commands
+            .iter()
+            .filter_map(|&command| TABLE_MENUS.iter().copied().find(|&(_, c)| c == command))
+            .collect();
+        let menu: Vec<MenuItem> = choices
+            .iter()
+            .map(|&(name, _)| MenuItem::item(name, name))
+            .collect();
+        let entries = choices
+            .iter()
+            .map(|&(name, command)| Entry::command(name, Command::Table(command), enabled, false))
+            .collect();
+        self.menu_button(
+            Icon::Glyph(icon),
+            label,
+            tip,
+            enabled,
+            Menu::new(menu, context.callback(Msg::TableMenu)),
+            entries,
+        )
     }
 
     /// The Review tab: the Document Editor's tools.
@@ -761,25 +1113,25 @@ impl Editor {
                 Shape::Large,
                 tools([
                     explorer(
-                        Icon::Path(icons::NAVIGATION),
+                        Icon::Glyph(icons::NAVIGATION),
                         "Navigation",
                         "Headings: click one to go to it",
                         ExplorerTab::Headings,
                     ),
                     explorer(
-                        Icon::Path(icons::FIND),
+                        Icon::Glyph(icons::FIND),
                         "Find",
                         "Find text on the page (Ctrl+F)",
                         ExplorerTab::Find,
                     ),
                     explorer(
-                        Icon::Path(icons::REPLACE),
+                        Icon::Glyph(icons::REPLACE),
                         "Replace",
                         "Find and replace text (Ctrl+H)",
                         ExplorerTab::Replace,
                     ),
                     explorer(
-                        Icon::Path(icons::PROOFING),
+                        Icon::Glyph(icons::PROOFING),
                         "Spelling",
                         "Every misspelling on the page, with suggestions",
                         ExplorerTab::Spelling,
@@ -790,7 +1142,7 @@ impl Editor {
                 "Accessibility",
                 Shape::Large,
                 tools([explorer(
-                    Icon::Path(icons::ACCESSIBILITY),
+                    Icon::Glyph(icons::ACCESSIBILITY),
                     "Check Accessibility",
                     "Find what makes the page hard to read with a screen reader or low vision, \
                      and how to fix it",
@@ -863,7 +1215,7 @@ impl Editor {
                 Shape::Large,
                 tools([
                     Tool::new(
-                        Icon::Path(icons::VISUAL),
+                        Icon::Glyph(icons::VISUAL),
                         "Visual",
                         "Edit the page as it will look",
                         Command::Mode(Mode::Visual),
@@ -871,7 +1223,7 @@ impl Editor {
                     .active(self.mode == Mode::Visual)
                     .labeled(),
                     Tool::new(
-                        Icon::Path(icons::SOURCE),
+                        Icon::Glyph(icons::SOURCE),
                         "Markdown",
                         "Edit the Markdown text",
                         Command::Mode(Mode::Source),
@@ -884,7 +1236,7 @@ impl Editor {
                 "Syntax",
                 Shape::Large,
                 tools([Tool::new(
-                    Icon::Path(icons::MARKDOWN),
+                    Icon::Glyph(icons::MARKDOWN),
                     "Markdown Syntax",
                     "Show or hide the Markdown that SharePoint knowledge base pages support \
                      (in the Markdown view)",
@@ -902,7 +1254,7 @@ impl Editor {
                     // only in the Classic ribbon, like the zoom buttons beside it.
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::PAGE_WIDTH),
+                            Icon::Glyph(icons::PAGE_WIDTH),
                             PAGE_WIDTH,
                             PAGE_WIDTH_TIP,
                             Command::Zoom(Zoom::PageWidth),
@@ -910,13 +1262,13 @@ impl Editor {
                         .active(self.page_fit.is_some()),
                     ),
                     Control::Tool(Tool::new(
-                        Icon::Path(icons::ZOOM_OUT),
+                        Icon::Glyph(icons::ZOOM_OUT),
                         "Zoom out",
                         "Zoom out (Ctrl+-)",
                         Command::Zoom(Zoom::Out),
                     )),
                     Control::Tool(Tool::new(
-                        Icon::Path(icons::ZOOM_IN),
+                        Icon::Glyph(icons::ZOOM_IN),
                         "Zoom in",
                         "Zoom in (Ctrl++)",
                         Command::Zoom(Zoom::In),
@@ -932,7 +1284,7 @@ impl Editor {
                     // only in the Classic ribbon.
                     Control::Tool(
                         Tool::new(
-                            Icon::Path(icons::DARK_THEME),
+                            Icon::Glyph(icons::DARK_THEME),
                             "Switch Background",
                             SWITCH_BACKGROUND_TIP,
                             Command::SwitchBackground,
@@ -953,7 +1305,7 @@ fn help_groups() -> Vec<Group> {
             "About",
             Shape::Large,
             tools([Tool::new(
-                Icon::Path(icons::INFO),
+                Icon::Glyph(icons::INFO),
                 "About",
                 "The version, what the app is, and where the project lives (Settings › About)",
                 Command::About,
@@ -964,7 +1316,7 @@ fn help_groups() -> Vec<Group> {
             "Help",
             Shape::Large,
             tools([Tool::new(
-                Icon::Path(icons::HELP),
+                Icon::Glyph(icons::HELP),
                 "Microsoft Resources",
                 "Microsoft Support: create and edit a knowledge base manually (opens in your browser)",
                 Command::OpenUrl(KB_HELP_URL),

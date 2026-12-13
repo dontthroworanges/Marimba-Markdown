@@ -240,7 +240,10 @@ impl Handle {
                 Self::ImageIcon(bindings::ImageIcon::new().map_err(native_error)?)
             }
             MountedKind::FontIcon => {
-                Self::FontIcon(bindings::FontIcon::new().map_err(native_error)?)
+                let icon = bindings::FontIcon::new().map_err(native_error)?;
+                // kb-editor patch: the application's setup, such as its icon font.
+                crate::font_icon_created(&icon);
+                Self::FontIcon(icon)
             }
             MountedKind::BitmapIcon => {
                 Self::BitmapIcon(bindings::BitmapIcon::new().map_err(native_error)?)

@@ -81,7 +81,7 @@ impl Editor {
         self.path = None;
         self.read_file_info();
         self.import_folder = source.parent().map(Path::to_path_buf);
-        self.dirty = true;
+        self.keep_change();
         self.problem = None;
         self.status = format!("Imported {}", file_name(&source));
         if !import.notes.is_empty() && self.dialog.is_none() {

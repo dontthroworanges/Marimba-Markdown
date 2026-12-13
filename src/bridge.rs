@@ -164,34 +164,32 @@ fn paragraph_node(paragraph: &Paragraph) -> Value {
     }
 }
 
+/// A table, with its columns' alignment on every cell, so it moves with the column when the
+/// page adds or removes columns, and the page can show it.
 fn table_node(table: &Table) -> Value {
-    let cell = |kind: &str, inlines: &[Inline]| {
+    let align = |column: usize| match table.alignments.get(column) {
+        Some(Alignment::Left) => json!("left"),
+        Some(Alignment::Center) => json!("center"),
+        Some(Alignment::Right) => json!("right"),
+        _ => Value::Null,
+    };
+    let row = |kind: &str, cells: &[Vec<Inline>]| {
         json!({
-            "type": kind,
-            "content": [paragraph_node(&Paragraph { inlines: inlines.to_vec(), ..Paragraph::default() })],
+            "type": "tableRow",
+            "content": cells
+                .iter()
+                .enumerate()
+                .map(|(column, inlines)| json!({
+                    "type": kind,
+                    "attrs": { "align": align(column) },
+                    "content": [paragraph_node(&Paragraph { inlines: inlines.to_vec(), ..Paragraph::default() })],
+                }))
+                .collect::<Vec<_>>(),
         })
     };
-    let mut rows = vec![json!({
-        "type": "tableRow",
-        "content": table.header.iter().map(|inlines| cell("tableHeader", inlines)).collect::<Vec<_>>(),
-    })];
-    for row in &table.rows {
-        rows.push(json!({
-            "type": "tableRow",
-            "content": row.iter().map(|inlines| cell("tableCell", inlines)).collect::<Vec<_>>(),
-        }));
-    }
-    let alignments: Vec<&str> = table
-        .alignments
-        .iter()
-        .map(|alignment| match alignment {
-            Alignment::None => "none",
-            Alignment::Left => "left",
-            Alignment::Center => "center",
-            Alignment::Right => "right",
-        })
-        .collect();
-    json!({ "type": "table", "attrs": { "alignments": alignments }, "content": rows })
+    let mut rows = vec![row("tableHeader", &table.header)];
+    rows.extend(table.rows.iter().map(|cells| row("tableCell", cells)));
+    json!({ "type": "table", "content": rows })
 }
 
 fn inline_nodes(inlines: &[Inline]) -> Vec<Value> {
@@ -333,21 +331,20 @@ fn table(node: &Value) -> Table {
             .collect()
     };
     let mut rows = children(node);
-    let header = rows.next().map(cells).unwrap_or_default();
+    let header_row = rows.next();
+    let header = header_row.map(cells).unwrap_or_default();
     let rows: Vec<_> = rows.map(cells).collect();
-    let mut alignments: Vec<Alignment> = node["attrs"]["alignments"]
-        .as_array()
+    // Each column's alignment, from its header cell (the page keeps the column's cells alike).
+    let alignments = header_row
         .into_iter()
-        .flatten()
-        .map(|alignment| match alignment.as_str() {
+        .flat_map(children)
+        .map(|cell| match cell["attrs"]["align"].as_str() {
             Some("left") => Alignment::Left,
             Some("center") => Alignment::Center,
             Some("right") => Alignment::Right,
             _ => Alignment::None,
         })
         .collect();
-    // Columns added in the editor have no alignment yet.
-    alignments.resize(header.len(), Alignment::None);
     Table {
         alignments,
         header,
@@ -488,6 +485,30 @@ mod tests {
             blocks: from_pm(&to_pm(&document)),
         });
         assert_eq!(back, serialize(&document));
+    }
+
+    /// Column alignment goes to the page on every cell and comes back from the header row, so a
+    /// column the page moved (one added before it, say) keeps its own.
+    #[test]
+    fn table_alignment_is_on_the_cells() {
+        let text = "| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n";
+        let document = parse(text);
+        let mut pm = to_pm(&document);
+        let table = &mut pm["content"][0];
+        assert_eq!(table["content"][1]["content"][1]["attrs"]["align"], "center");
+        // As the page does when a column is added at the left: a new, unaligned cell first.
+        for row in table["content"].as_array_mut().unwrap() {
+            let mut cell = row["content"][0].clone();
+            cell["attrs"]["align"] = Value::Null;
+            row["content"].as_array_mut().unwrap().insert(0, cell);
+        }
+        let Some(Block::Table(table)) = from_pm(&pm).into_iter().next() else {
+            panic!("a table");
+        };
+        assert_eq!(
+            table.alignments,
+            [Alignment::None, Alignment::Left, Alignment::Center, Alignment::Right]
+        );
     }
 
     #[test]

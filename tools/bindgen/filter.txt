@@ -103,7 +103,8 @@ Windows.Win32.CoTaskMemFree
 Windows.Win32.IEnumString
 Microsoft.UI.Xaml.Controls.IComboBox::{DropDownOpened}
 Microsoft.UI.Xaml.Controls.IItemContainerMapping::{ContainerFromIndex}
-Microsoft.UI.Xaml.Controls.IControl::{FontSize, FontWeight}
+Microsoft.UI.Xaml.Controls.IControl::{FontSize, FontWeight, Padding}
+Microsoft.UI.Xaml.Thickness
 Windows.UI.Text.FontWeight
 Microsoft.UI.Dispatching.DispatcherQueue::{}
 Microsoft.UI.Dispatching.IDispatcherQueueStatics::{GetForCurrentThread}
@@ -114,3 +115,11 @@ Microsoft.UI.Xaml.Controls.ITextBlock::{FontSize, FontWeight}
 Microsoft.UI.Xaml.Controls.IScrollViewerStatics::{SetVerticalScrollBarVisibility}
 Microsoft.UI.Xaml.Controls.ScrollBarVisibility
 Microsoft.UI.Xaml.Controls.IWebView2::{DefaultBackgroundColor}
+Microsoft.UI.Xaml.Controls.FontIcon::{}
+Microsoft.UI.Xaml.Controls.IFontIcon::{FontFamily}
+Microsoft.UI.Xaml.Media.FontFamily::{}
+Microsoft.UI.Xaml.Media.IFontFamilyFactory::{CreateInstanceWithName}
+Microsoft.UI.Xaml.Controls.Button::{}
+Microsoft.UI.Xaml.Controls.IButton::{Flyout}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{}
+Microsoft.UI.Xaml.Controls.Primitives.IFlyoutBase::{Hide}

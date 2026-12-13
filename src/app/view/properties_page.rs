@@ -128,7 +128,7 @@ impl Editor {
                             .orientation(Orientation::Horizontal)
                             .spacing(8.0)
                             .children((
-                                path_icon(icons::DICTIONARY, 20.0),
+                                fluent_icon(icons::DICTIONARY, 20.0),
                                 TextBlock::new()
                                     .text("Edit Dictionary")
                                     .vertical_alignment(VerticalAlignment::Center),
@@ -267,7 +267,7 @@ fn property_row(context: &mut ViewContext<Editor>, index: usize, entry: &Propert
             Button::new()
                 .style(ButtonStyle::Subtle)
                 .on_click(context.message(Msg::RemoveProperty(index)))
-                .content(symbol(Symbol::Delete))
+                .content(glyph(icons::DELETE))
                 .tooltip("Remove property")
                 .in_column(2),
         ))

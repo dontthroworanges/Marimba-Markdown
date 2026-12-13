@@ -232,8 +232,17 @@ impl Editor {
             ("Help", Tab::Help),
         ]
         .into_iter()
+        // Word's contextual tabs: there only while the cursor is in a table, or a link.
+        .chain(
+            self.selection
+                .table
+                .map(|_| (TABLE_LAYOUT, Tab::TableLayout)),
+        )
+        .chain(self.link.as_ref().map(|_| (LINK_TAB, Tab::Link)))
         .map(|(label, tab)| {
             let selected = self.tab == tab;
+            // A contextual tab's name is in the accent color, as in Word, until it is selected.
+            let contextual = tab.is_contextual() && !selected;
             let button = Button::new()
                 .on_click(context.message(Msg::Tab(Some(label.to_string()))))
                 .resource_overrides(if selected {
@@ -241,7 +250,7 @@ impl Editor {
                 } else {
                     band_resources(None, true)
                 })
-                .content(tab_label(label));
+                .content(tab_label(label, contextual));
             // The underline is drawn over the button, in a holder that stays as the selection
             // moves, so its transition plays when the line is put in it.
             let underline = Border::new()
@@ -302,7 +311,7 @@ impl Editor {
             .min_width(0.0)
             .horizontal_alignment(HorizontalAlignment::Right)
             .vertical_alignment(VerticalAlignment::Stretch)
-            .content(path_icon(icons::SETTINGS, 18.0))
+            .content(fluent_icon(icons::SETTINGS, 18.0))
             .tooltip("Settings");
         cells.push((
             format!("gear-{}", theme::current().key()),
@@ -384,7 +393,7 @@ impl Editor {
                     .spacing(8.0)
                     .vertical_alignment(VerticalAlignment::Center)
                     .children((
-                        path_icon(icons::SHARE, 20.0),
+                        fluent_icon(icons::SHARE, 20.0),
                         TextBlock::new()
                             .text("Share")
                             .vertical_alignment(VerticalAlignment::Center),
@@ -430,7 +439,7 @@ impl Editor {
                 0.0,
             ))
             // Reactor crashes on a tooltip around a view with a menu, so the icon carries it.
-            .content(path_icon(icons::MORE, 20.0).tooltip("More commands"))
+            .content(fluent_icon(icons::MORE, 20.0).tooltip("More commands"))
             .menu(Menu::new(entries, context.callback(Msg::MoreMenu)));
         let commands = Grid::new()
             .columns([GridLength::STAR, GridLength::Auto, GridLength::Auto])
@@ -479,6 +488,8 @@ impl Editor {
         if dialog.kind == DialogKind::Dictionary {
             leave_spelling_alone(context, "dictionary-box", &self.dictionary_box);
         }
+        // The link or page link dialog over a link of its kind edits that link.
+        let editing_link = |page: bool| self.link.as_ref().is_some_and(|link| link.page == page);
         let (title, primary, content): (&str, &str, View) = match &dialog.kind {
             DialogKind::Rename => (
                 "Rename file",
@@ -492,6 +503,28 @@ impl Editor {
                         .foreground(MUTED)
                         .font_size(12.0)
                         .text_wrapping(TextWrapping::Wrap),
+                )),
+            ),
+            // Over a link of its kind, the dialog edits it (see `LinkCommand::Edit`).
+            DialogKind::Link if editing_link(false) => (
+                "Edit link",
+                "OK",
+                StackPanel::new().spacing(12.0).width(420.0).children((
+                    field(context, 0, "Address", "https://…"),
+                    field(context, 1, "Text to display", "Keeps the link's text when empty"),
+                )),
+            ),
+            DialogKind::PageLink if editing_link(true) => (
+                "Edit page link",
+                "OK",
+                StackPanel::new().spacing(12.0).width(420.0).children((
+                    field(
+                        context,
+                        0,
+                        "Page name",
+                        "Exact name of the Knowledge Base page",
+                    ),
+                    field(context, 1, "Text to display", "Keeps the link's text when empty"),
                 )),
             ),
             DialogKind::Link => (
@@ -749,7 +782,7 @@ impl Editor {
             // Keyed by selection and theme: a live button keeps its first colors.
             (
                 format!("{command:?}-{selected}-{}", theme::current().key()),
-                View::from(button.content(path_icon(icon, 20.0).tooltip(tip))),
+                View::from(button.content(fluent_icon(icon, 20.0).tooltip(tip))),
             )
         };
         let buttons = vec![
@@ -1025,12 +1058,32 @@ fn text_width(text: &str, size: f64) -> f64 {
     text.chars().count() as f64 * size * 0.55
 }
 
-fn symbol(symbol: Symbol) -> View {
-    SymbolIcon::new().symbol(symbol).into()
-}
-
+/// A Fluent icon (one of `icons`) at its own size, 20 pixels.
 fn glyph(glyph: &str) -> View {
     FontIcon::new().glyph(glyph).into()
+}
+
+/// The Fluent icon font, beside the exe (`build.rs` puts it there), by its family name.
+const ICON_FONT: &str = "ms-appx:///FluentSystemIcons-Regular.ttf#FluentSystemIcons-Regular";
+
+/// Gives each `FontIcon` the Fluent icon font, as Reactor makes it (see
+/// `windows_reactor::set_font_icon_setup`): `icons` are its glyphs.
+pub fn icon_font(icon: &windows_core::IInspectable) {
+    thread_local! {
+        // One family for every icon on the window's thread.
+        static FAMILY: Option<crate::winui::FontFamily> =
+            crate::winui::FontFamily::CreateInstanceWithName(ICON_FONT)
+                .inspect_err(|error| crate::log::log!("icon font: {error}"))
+                .ok();
+    }
+    FAMILY.with(|family| {
+        if let Some(family) = family
+            && let Err(error) = windows_core::Interface::cast::<crate::winui::FontIcon>(icon)
+                .and_then(|icon| icon.SetFontFamily(family))
+        {
+            crate::log::log!("icon font: {error}");
+        }
+    });
 }
 
 /// Turns off spell checking in a text box, and the correcting of what is typed that comes with
@@ -1115,12 +1168,11 @@ impl Place for View {
     }
 }
 
-/// A Fluent icon from its path markup, at a fixed size so it centers over a wider label
-/// instead of stretching to it and drawing from the left.
-fn path_icon(data: &str, size: f64) -> View {
-    // The path is drawn for 20 pixels; PathIcon crops rather than scales it, so a Viewbox
-    // scales it to other sizes.
-    let icon = PathIcon::new().data(data).width(20.0).height(20.0);
+/// A Fluent icon (one of `icons`), at a fixed size so it centers over a wider label instead
+/// of stretching to it and drawing from the left.
+fn fluent_icon(glyph: &str, size: f64) -> View {
+    // The glyph is drawn at 20 pixels, a FontIcon's size; a Viewbox scales it to others.
+    let icon = FontIcon::new().glyph(glyph).width(20.0).height(20.0);
     if size == 20.0 {
         return icon.into();
     }
@@ -1188,7 +1240,7 @@ impl Editor {
                 Button::new()
                     .style(ButtonStyle::Subtle)
                     .on_click(context.message(Msg::Command(Command::ToggleNavigation)))
-                    .content(symbol(Symbol::Cancel))
+                    .content(glyph(icons::DISMISS))
                     .tooltip("Close the Document Editor")
                     .in_column(1),
             ));
@@ -1259,7 +1311,7 @@ impl Editor {
             .content(
                 StackPanel::new()
                     .spacing(5.0)
-                    .children((path_icon(icons::MORE, 20.0), underline(selected_hidden)))
+                    .children((fluent_icon(icons::MORE, 20.0), underline(selected_hidden)))
                     .tooltip("More tools"),
             )
             .menu(Menu::new(
@@ -1632,13 +1684,13 @@ impl Editor {
                     Button::new()
                         .style(ButtonStyle::Subtle)
                         .on_click(context.message(Msg::PreviousMatch))
-                        .content(glyph("\u{E70E}"))
+                        .content(glyph(icons::CHEVRON_UP))
                         .tooltip("Previous result")
                         .in_column(1),
                     Button::new()
                         .style(ButtonStyle::Subtle)
                         .on_click(context.message(Msg::NextMatch))
-                        .content(glyph("\u{E70D}"))
+                        .content(glyph(icons::CHEVRON_DOWN))
                         .tooltip("Next result")
                         .in_column(2),
                 ))
@@ -2148,11 +2200,17 @@ fn underline_margin() -> Thickness {
 
 /// A title band tab's name, at the button's default (WinUI) size, with room under it for the
 /// underline, which is drawn over the button so it can slide between tabs.
-fn tab_label(text: &str) -> View {
+/// A tab's name; a contextual tab's (Table Layout) in the accent color.
+fn tab_label(text: &str, contextual: bool) -> View {
+    let name = TextBlock::new().text(text);
     StackPanel::new()
         .spacing(3.0)
         .children((
-            TextBlock::new().text(text),
+            if contextual {
+                name.foreground(Brush::Theme(ThemeBrush::AccentText))
+            } else {
+                name
+            },
             Border::new().height(UNDERLINE_HEIGHT),
         ))
 }

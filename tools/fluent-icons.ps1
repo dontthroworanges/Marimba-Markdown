@@ -1,8 +1,10 @@
-# Regenerates src/app/view/icons.rs:  pwsh tools/fluent-icons.ps1 -Out src/app/view/icons.rs
-param([string]$Out)
-# Downloads Fluent UI System Icons (20px, regular) and rewrites their SVG path data for XAML's
-# path markup: every segment gets its own command letter (XAML does not repeat arc commands
-# implicitly) and numbers are space separated.
+# Regenerates src/app/view/icons.rs and assets/FluentSystemIcons-Regular.ttf:
+#   pwsh tools/fluent-icons.ps1 -Out src/app/view/icons.rs -Font assets/FluentSystemIcons-Regular.ttf
+param([string]$Out, [string]$Font)
+# Downloads Microsoft's Fluent UI System Icons font (regular) and its map of icon names to code
+# points, at a fixed commit, and writes each icon's 20-pixel glyph as a `FontIcon` glyph.
+$commit = '9cf8af0f95a555918a60b8147a2f33a6a1248442'
+$base = "https://cdn.jsdelivr.net/gh/microsoft/fluentui-system-icons@$commit/fonts"
 $icons = [ordered]@{
   UNDO='arrow_undo'; REDO='arrow_redo'; BOLD='text_bold'; ITALIC='text_italic';
   STRIKETHROUGH='text_strikethrough'; HIGHLIGHT='highlight'; INLINE_CODE='braces';
@@ -19,84 +21,31 @@ $icons = [ordered]@{
   DARK_THEME='dark_theme'; EXPORT='document_arrow_right'; IMPORT='document_arrow_down'; THEMES='text_font';
   SHARE='share'; VIEW_ONLINE='cloud';
   VERSION_HISTORY='document_bullet_list_clock'; ACCESSIBILITY='accessibility_checkmark';
-  MARKDOWN='markdown'
-}
-$args_per = @{ M=2; L=2; H=1; V=1; C=6; S=4; Q=4; T=2; A=7; Z=0 }
-
-function Convert-Path([string]$d) {
-  $inv = [System.Globalization.CultureInfo]::InvariantCulture
-  $out = New-Object System.Text.StringBuilder
-  $n = $d.Length
-  function Skip { while ($script:i -lt $n -and ($d[$script:i] -eq ' ' -or $d[$script:i] -eq ',' -or $d[$script:i] -eq "`n")) { $script:i++ } }
-  function ReadNumber {
-    Skip
-    $m = [regex]::Match($d.Substring($script:i), '^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?')
-    if (-not $m.Success) { throw "bad number at $($script:i) in $d" }
-    $script:i += $m.Length
-    return [double]::Parse($m.Value, $inv)
-  }
-  function ReadFlag { Skip; $c = $d[$script:i]; $script:i++; return [string]$c }
-  function F([double]$v) { return $v.ToString('0.###', $inv) }
-  $script:i = 0
-  $cmd = $null; $x = 0.0; $y = 0.0; $sx = 0.0; $sy = 0.0; $open = $false
-  while ($true) {
-    Skip
-    if ($script:i -ge $n) { break }
-    $ch = $d[$script:i]
-    if ($ch -match '[A-Za-z]') { $cmd = [string]$ch; $script:i++ }
-    $rel = $cmd -cmatch '[a-z]'
-    $up = $cmd.ToUpper()
-    $ox = if ($rel) { $x } else { 0.0 }; $oy = if ($rel) { $y } else { 0.0 }
-    switch ($up) {
-      'Z' { [void]$out.Append('Z '); $x = $sx; $y = $sy; $open = $false; continue }
-      'M' {
-        if ($open) { [void]$out.Append('Z ') }
-        $x = $ox + (ReadNumber); $y = $oy + (ReadNumber); $sx = $x; $sy = $y; $open = $true
-        [void]$out.Append("M $(F $x) $(F $y) ")
-        $cmd = if ($rel) { 'l' } else { 'L' }
-      }
-      'L' { $x = $ox + (ReadNumber); $y = $oy + (ReadNumber); [void]$out.Append("L $(F $x) $(F $y) ") }
-      'H' { $x = $ox + (ReadNumber); [void]$out.Append("L $(F $x) $(F $y) ") }
-      'V' { $y = $oy + (ReadNumber); [void]$out.Append("L $(F $x) $(F $y) ") }
-      'C' {
-        $a = @(); for ($k = 0; $k -lt 3; $k++) { $a += ($ox + (ReadNumber)); $a += ($oy + (ReadNumber)) }
-        $x = $a[4]; $y = $a[5]
-        [void]$out.Append("C " + (($a | ForEach-Object { F $_ }) -join ' ') + ' ')
-      }
-      'S' {
-        $a = @(); for ($k = 0; $k -lt 2; $k++) { $a += ($ox + (ReadNumber)); $a += ($oy + (ReadNumber)) }
-        $x = $a[2]; $y = $a[3]
-        [void]$out.Append("S " + (($a | ForEach-Object { F $_ }) -join ' ') + ' ')
-      }
-      'Q' {
-        $a = @(); for ($k = 0; $k -lt 2; $k++) { $a += ($ox + (ReadNumber)); $a += ($oy + (ReadNumber)) }
-        $x = $a[2]; $y = $a[3]
-        [void]$out.Append("Q " + (($a | ForEach-Object { F $_ }) -join ' ') + ' ')
-      }
-      'T' { $x = $ox + (ReadNumber); $y = $oy + (ReadNumber); [void]$out.Append("T $(F $x) $(F $y) ") }
-      'A' {
-        $rx = ReadNumber; $ry = ReadNumber; $rot = ReadNumber; $large = ReadFlag; $sweep = ReadFlag
-        $x = $ox + (ReadNumber); $y = $oy + (ReadNumber)
-        [void]$out.Append("A $(F $rx) $(F $ry) $(F $rot) $large $sweep $(F $x) $(F $y) ")
-      }
-    }
-  }
-  if ($open) { [void]$out.Append('Z') }
-  return $out.ToString().Trim()
+  MARKDOWN='markdown';
+  TABLE_SELECT='table_cursor'; TABLE_DELETE='table_dismiss'; ROW_ABOVE='table_stack_above';
+  ROW_BELOW='table_stack_below'; COLUMN_LEFT='table_stack_left'; COLUMN_RIGHT='table_stack_right';
+  TABLE_SPLIT='table_split'; ALIGN_LEFT='text_align_left'; ALIGN_CENTER='text_align_center';
+  ALIGN_RIGHT='text_align_right'; SORT='text_sort_ascending';
+  TO_TEXT='text_paragraph';
+  LINK_EDIT='link_edit'; LINK_OPEN='open'; LINK_COPY='copy'; LINK_REMOVE='link_dismiss';
+  CHEVRON_DOWN='chevron_down'; CHEVRON_UP='chevron_up'; DELETE='delete'; DISMISS='dismiss'
 }
 
-$lines = @('//! Fluent UI System Icons (20px, regular), as XAML path markup for `PathIcon`.',
-  '//! Generated from @fluentui/svg-icons 1.1.341, rewritten in absolute coordinates with every',
-  '//! figure closed: WinUI misdraws some relative and implicitly repeated commands. "F1" is the',
-  '//! nonzero fill rule SVG uses. Regenerate with tools/fluent-icons.ps1.',
+$map = (Invoke-WebRequest "$base/FluentSystemIcons-Regular.json" -UseBasicParsing).Content |
+  ConvertFrom-Json -AsHashtable
+if ($Font) { Invoke-WebRequest "$base/FluentSystemIcons-Regular.ttf" -OutFile $Font -UseBasicParsing }
+
+$lines = @('//! Fluent UI System Icons (20px, regular), as glyphs of Microsoft''s icon font,',
+  '//! `assets/FluentSystemIcons-Regular.ttf`, for `FontIcon` (see `icon_font` in `view.rs`).',
+  "//! Generated from fluentui-system-icons at $($commit.Substring(0, 12)). Regenerate with",
+  '//! tools/fluent-icons.ps1.',
   '')
 foreach ($name in $icons.Keys) {
   $slug = $icons[$name]
-  $svg = (Invoke-WebRequest "https://cdn.jsdelivr.net/npm/@fluentui/svg-icons@1.1.341/icons/${slug}_20_regular.svg" -UseBasicParsing).Content
-  $paths = [regex]::Matches($svg, ' d="([^"]+)"') | ForEach-Object { Convert-Path $_.Groups[1].Value }
-  $data = 'F1 ' + ($paths -join ' ')
+  $point = $map["ic_fluent_${slug}_20_regular"]
+  if ($null -eq $point) { throw "no 20-pixel regular glyph for $slug" }
   $lines += "/// Fluent ``$slug``."
-  $lines += "pub const ${name}: &str = `"$data`";"
+  $lines += "pub const ${name}: &str = `"\u{$('{0:X}' -f $point)}`";"
 }
 $lines -join "`n" | Set-Content -Path $Out -Encoding utf8NoBOM
 "wrote $($icons.Count) icons"

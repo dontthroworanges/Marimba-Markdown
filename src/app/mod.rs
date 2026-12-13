@@ -72,6 +72,19 @@ pub enum Tab {
     View,
     /// Help: the About box and links to help pages.
     Help,
+    /// Word's Table Layout: shown only while the cursor is in a table, after the other tabs.
+    TableLayout,
+    /// The commands of Word's right-click menu for a hyperlink, as a tab: shown only while the
+    /// cursor is in a link.
+    Link,
+}
+
+impl Tab {
+    /// Word's contextual tabs: there only while the cursor is in what they are for, after the
+    /// other tabs, their names in the accent color.
+    pub fn is_contextual(self) -> bool {
+        matches!(self, Self::TableLayout | Self::Link)
+    }
 }
 
 /// Keyboard shortcuts the app handles, from the page or from the app's own controls. The
@@ -147,7 +160,155 @@ pub struct SelectionState {
     pub kind: ParagraphKind,
     pub list: Option<ListKind>,
     pub has_selection: bool,
+    /// The table the cursor is in, if any: the Table Layout tab shows while there is one.
+    pub table: Option<TableState>,
 }
+
+/// Where the cursor is in a table, as the page reports it, for the Table Layout tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TableState {
+    /// The cursor's row (0 is the header row) and column.
+    pub row: usize,
+    pub column: usize,
+    /// How many rows, the header row with them, and columns the table has.
+    pub rows: usize,
+    pub columns: usize,
+    /// The cursor's column's alignment.
+    pub align: Alignment,
+}
+
+/// Table Layout's commands, run by the page (see `tableCommand` in `web/editor.js`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TableCommand {
+    SelectCell,
+    SelectRow,
+    SelectColumn,
+    SelectTable,
+    RowAbove,
+    RowBelow,
+    ColumnLeft,
+    ColumnRight,
+    DeleteRow,
+    DeleteColumn,
+    DeleteTable,
+    /// Split Table: the cursor's row and those below it become a new table.
+    Split,
+    /// The alignment of the selected columns, which Markdown keeps (`:--`, `:-:`, `--:`).
+    Align(Alignment),
+    /// The rows under the header, by the cursor's column.
+    Sort { descending: bool },
+    /// Convert to Text: a paragraph per row, its cells separated by tabs or commas.
+    ToText { commas: bool },
+}
+
+impl TableCommand {
+    /// The message that asks the page to run it.
+    fn message(self) -> Value {
+        let action = |action: &str| json!({ "name": "table", "action": action });
+        match self {
+            Self::SelectCell => action("selectCell"),
+            Self::SelectRow => action("selectRow"),
+            Self::SelectColumn => action("selectColumn"),
+            Self::SelectTable => action("selectTable"),
+            Self::RowAbove => action("rowAbove"),
+            Self::RowBelow => action("rowBelow"),
+            Self::ColumnLeft => action("columnLeft"),
+            Self::ColumnRight => action("columnRight"),
+            Self::DeleteRow => action("deleteRow"),
+            Self::DeleteColumn => action("deleteColumn"),
+            Self::DeleteTable => action("deleteTable"),
+            Self::Split => action("split"),
+            Self::Align(alignment) => json!({
+                "name": "table",
+                "action": "align",
+                "align": match alignment {
+                    Alignment::None => "none",
+                    Alignment::Left => "left",
+                    Alignment::Center => "center",
+                    Alignment::Right => "right",
+                },
+            }),
+            Self::Sort { descending } => {
+                json!({ "name": "table", "action": "sort", "descending": descending })
+            }
+            Self::ToText { commas } => json!({
+                "name": "table",
+                "action": "toText",
+                "separator": if commas { "comma" } else { "tab" },
+            }),
+        }
+    }
+}
+
+/// The page's report of the table at the cursor (see `tableState` in `web/editor.js`).
+fn read_table_state(table: &Value) -> Option<TableState> {
+    let number = |name: &str| table[name].as_u64().map(|n| n as usize);
+    Some(TableState {
+        row: number("row")?,
+        column: number("column")?,
+        rows: number("rows")?,
+        columns: number("columns")?,
+        align: match table["align"].as_str() {
+            Some("left") => Alignment::Left,
+            Some("center") => Alignment::Center,
+            Some("right") => Alignment::Right,
+            _ => Alignment::None,
+        },
+    })
+}
+
+/// The Table Layout tab's name.
+pub const TABLE_LAYOUT: &str = "Table Layout";
+
+/// The Link tab's name.
+pub const LINK_TAB: &str = "Link";
+
+/// The link at the cursor, as the page reports it (see `linkState` in `web/editor.js`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LinkState {
+    /// A `[[Page name]]` link to another Knowledge Base page, not a web address.
+    pub page: bool,
+    /// The web address, or the page's name.
+    pub href: String,
+    /// The link's text.
+    pub text: String,
+}
+
+fn read_link_state(link: &Value) -> Option<LinkState> {
+    Some(LinkState {
+        page: link["kind"].as_str()? == "page",
+        href: link["href"].as_str()?.to_string(),
+        text: link["text"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// The Link tab's commands: Word's right-click menu for a hyperlink.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinkCommand {
+    /// The link dialog, filled in with the link's address and text.
+    Edit,
+    /// A web address, in the default browser.
+    Open,
+    /// The address, or the page's name, on the clipboard.
+    Copy,
+    /// Takes the link away and keeps its text.
+    Remove,
+}
+
+/// The choices in Table Layout's menus (Select, Delete, Sort, Convert to Text), by label.
+pub const TABLE_MENUS: [(&str, TableCommand); 11] = [
+    ("Select Cell", TableCommand::SelectCell),
+    ("Select Column", TableCommand::SelectColumn),
+    ("Select Row", TableCommand::SelectRow),
+    ("Select Table", TableCommand::SelectTable),
+    ("Delete Columns", TableCommand::DeleteColumn),
+    ("Delete Rows", TableCommand::DeleteRow),
+    ("Delete Table", TableCommand::DeleteTable),
+    ("Sort Ascending (A to Z)", TableCommand::Sort { descending: false }),
+    ("Sort Descending (Z to A)", TableCommand::Sort { descending: true }),
+    ("Separate Text with Tabs", TableCommand::ToText { commas: false }),
+    ("Separate Text with Commas", TableCommand::ToText { commas: true }),
+];
 
 /// A heading in the page: its level, text, and the position to put the cursor at.
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +324,8 @@ pub enum Command {
     Open,
     /// File › Open recent, by index in the list.
     OpenRecent(usize),
+    /// File › Open recent › Remove from list: take the file at this index off the list.
+    RemoveRecent(usize),
     /// File › Open recent › Clear list.
     ClearRecent,
     Save,
@@ -191,6 +354,10 @@ pub enum Command {
     Link,
     PageLink,
     Insert(Insert),
+    /// Table Layout: a command for the table the cursor is in.
+    Table(TableCommand),
+    /// The Link tab: a command for the link the cursor is in.
+    LinkAction(LinkCommand),
     /// File › Document Properties: Settings › Document Properties.
     Properties,
     ToggleNavigation,
@@ -321,10 +488,17 @@ pub enum Msg {
     SplitterReleased,
     /// A choice in the ribbon chevron menu, by label (it may carry a check mark).
     RibbonLayout(String),
-    /// A choice in File › Open recent, by label.
-    OpenRecent(String),
+    /// File › Open recent was pressed: its list opens, with no X showing yet.
+    RecentOpened,
+    /// The pointer moved onto this row of File › Open recent's list (its X shows), or off it.
+    RecentHover(usize),
+    RecentLeft(usize),
+    /// A file or Clear list chosen in File › Open recent's list: the list closes, then it runs.
+    RecentChosen(Command),
     /// A choice in File › Export As, by label.
     Export(String),
+    /// A choice in one of Table Layout's menus, by label (see `TABLE_MENUS`).
+    TableMenu(String),
     /// A choice in the Share button's menu, by label (see `cloud::SHARE_MENU`).
     ShareMenu(String),
     /// OneDrive's command ran, or why it could not.
@@ -485,6 +659,42 @@ enum Purpose {
 pub const APP_NAME: &str = "SharePoint Article Manager";
 /// The last entry in File › Open recent.
 pub const CLEAR_RECENT: &str = "Clear list";
+/// File › Open recent's tooltip.
+pub const RECENT_TIP: &str = "Open a file you opened or saved lately";
+/// The tooltip on the X that takes a file off Open recent's list.
+const RECENT_REMOVE_TIP: &str = "Remove from list";
+
+/// Sets a tooltip, and with `bare` no padding, on a button's native control: what Reactor will
+/// not set. Once for each control; `hooked` holds the last one's address.
+fn hook_button(
+    button: &ElementRef<Button>,
+    hooked: &Rc<std::cell::Cell<usize>>,
+    tip: &'static str,
+    bare: bool,
+) {
+    let hooked = Rc::clone(hooked);
+    _ = button.request_native_object(move |result| {
+        let Ok(object) = result else { return };
+        let address = windows_core::Interface::as_raw(&object) as usize;
+        if hooked.get() == address {
+            return;
+        }
+        let set = (|| {
+            if bare {
+                let control: crate::winui::IControl = windows_core::Interface::cast(&object)?;
+                control.SetPadding(crate::winui::Thickness::default())?;
+            }
+            let text = windows_reference::IReference::<windows_core::HSTRING>::from(tip);
+            let text: windows_core::IInspectable = windows_core::Interface::cast(&text)?;
+            let target: crate::winui::DependencyObject = windows_core::Interface::cast(&object)?;
+            crate::winui::ToolTipService::SetToolTip(&target, &text)
+        })();
+        match set {
+            Ok(()) => hooked.set(address),
+            Err(error) => crate::log::log!("Button tooltip ({tip}): {error}"),
+        }
+    });
+}
 /// The version, from Cargo.toml.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The app's icon: Fluent UI's color "Book Database" (MIT), rendered from assets/app-icon.svg.
@@ -514,6 +724,8 @@ pub fn window_icon_path() -> Option<&'static str> {
 /// Sets up what the page needs before the window opens (see `page::prepare_environment`).
 pub fn prepare() {
     page::prepare_environment();
+    // The ribbon's and menus' icons are glyphs of the Fluent icon font.
+    windows_reactor::set_font_icon_setup(view::icon_font);
 }
 
 /// Where the project lives, linked from Settings › About.
@@ -632,7 +844,17 @@ pub struct Editor {
     tab: Tab,
     /// The tab selected before this one, so its underline slides in from that side.
     tab_from: Tab,
+    /// The tab to go back to when the cursor leaves the table or link with its contextual tab
+    /// (Table Layout, Link) selected: the one selected before it.
+    tab_before_contextual: Tab,
+    /// The link at the cursor, as the page reports it: the Link tab shows while there is one.
+    link: Option<LinkState>,
+    /// Whether anything is unsaved: `page_changed` or `kept_changes`.
     dirty: bool,
+    /// The page differs from the saved file, as it last said: undoing back to it clears this.
+    page_changed: bool,
+    /// Changes the app made outside the page (see `keep_change`), which only a save clears.
+    kept_changes: bool,
     /// The page was saved by the message being handled: show the "Saved" tag.
     just_saved: bool,
     /// While the "Saved" tag shows: what takes it away again.
@@ -750,6 +972,13 @@ pub struct Editor {
     dark_page: bool,
     /// The Styles box, and the native box last given its styled list (by address), so each
     /// new box is hooked once.
+    /// The row of File › Open recent's list the pointer is over, which shows its X.
+    pub(super) recent_hover: Option<usize>,
+    /// File › Open recent's button, to close its list when a file is chosen.
+    pub(super) recent_button: ElementRef<Button>,
+    recent_button_hooked: Rc<std::cell::Cell<usize>>,
+    /// The X on each Open recent row, by index, with the address of the control last hooked.
+    pub(super) recent_removes: Vec<(ElementRef<Button>, Rc<std::cell::Cell<usize>>)>,
     pub(super) styles_box: ElementRef<ComboBox>,
     styles_box_hooked: Rc<std::cell::Cell<usize>>,
     /// Something that went wrong, shown above the page until it is closed. Routine messages
@@ -949,7 +1178,11 @@ impl Component for Editor {
             source_snapshot: None,
             tab: Tab::Home,
             tab_from: Tab::Home,
+            tab_before_contextual: Tab::Home,
+            link: None,
             dirty: false,
+            page_changed: false,
+            kept_changes: false,
             just_saved: false,
             saved_tag: None,
             file_info: None,
@@ -1030,6 +1263,12 @@ impl Component for Editor {
                 .find(|(name, _)| saved.ribbon.as_deref() == Some(*name))
                 .map_or_else(RibbonLayout::default, |&(_, layout)| layout),
             dark_page: saved.dark_page,
+            recent_hover: None,
+            recent_button: ElementRef::new(),
+            recent_button_hooked: Rc::default(),
+            recent_removes: (0..recent::MAX)
+                .map(|_| (ElementRef::new(), Rc::default()))
+                .collect(),
             styles_box: ElementRef::new(),
             styles_box_hooked: Rc::default(),
             problem: None,
@@ -1080,6 +1319,8 @@ impl Editor {
         self.hook_keys(context);
         self.find_window();
         self.hook_styles_box();
+        self.hook_recent_button();
+        self.hook_recent_removes();
         match message {
             Msg::PageInit => self.init_page(context),
             Msg::PageCore(core) => {
@@ -1146,8 +1387,13 @@ impl Editor {
                     "Review" => Tab::Review,
                     "View" => Tab::View,
                     "Help" => Tab::Help,
+                    TABLE_LAYOUT if self.selection.table.is_some() => Tab::TableLayout,
+                    LINK_TAB if self.link.is_some() => Tab::Link,
                     _ => Tab::Home,
                 };
+                if self.tab.is_contextual() && !self.tab_from.is_contextual() {
+                    self.tab_before_contextual = self.tab_from;
+                }
             }
             Msg::Tab(None) => {}
             Msg::PropertyKey(index, key) => {
@@ -1155,7 +1401,7 @@ impl Editor {
                     && let Some(entry) = entries.get_mut(index).filter(|entry| entry.key != key)
                 {
                     entry.key = key;
-                    self.dirty = true;
+                    self.keep_change();
                 }
             }
             Msg::PropertyValue(index, value) => {
@@ -1163,7 +1409,7 @@ impl Editor {
                     && let Some(entry) = entries.get_mut(index).filter(|entry| entry.value != value)
                 {
                     entry.value = value;
-                    self.dirty = true;
+                    self.keep_change();
                 }
             }
             Msg::AddProperty => {
@@ -1183,6 +1429,8 @@ impl Editor {
                 if let Properties::Entries(entries) = &mut self.properties {
                     if index < entries.len() {
                         entries.remove(index);
+                        // As `keep_change` does (`entries` is still borrowed).
+                        self.kept_changes = true;
                         self.dirty = true;
                     }
                     if entries.is_empty() {
@@ -1198,7 +1446,7 @@ impl Editor {
                     && text != document_theme::shown(yaml)
                 {
                     *yaml = document_theme::restore(&text, yaml);
-                    self.dirty = true;
+                    self.keep_change();
                 }
             }
             Msg::DocumentTheme(index) => {
@@ -1351,17 +1599,41 @@ impl Editor {
                     self.ribbon_layout = layout;
                 }
             }
-            Msg::OpenRecent(label) => {
-                let index = self
-                    .recent
-                    .iter()
-                    .enumerate()
-                    .position(|(index, path)| recent::label(index, path) == label);
-                if let Some(index) = index {
-                    self.run(Command::OpenRecent(index));
-                } else if label == CLEAR_RECENT {
-                    self.run(Command::ClearRecent);
+            Msg::TableMenu(label) => {
+                if let Some(&(_, command)) = TABLE_MENUS.iter().find(|(name, _)| *name == label) {
+                    self.run(Command::Table(command));
                 }
+            }
+            Msg::RecentOpened => {
+                self.recent_hover = None;
+                // Other windows add to the list too.
+                self.recent = recent::load();
+                self.rehook_recent_removes();
+            }
+            Msg::RecentHover(index) => self.recent_hover = Some(index),
+            // Only the row it left: the next row's enter may have come first.
+            Msg::RecentLeft(index) => {
+                if self.recent_hover == Some(index) {
+                    self.recent_hover = None;
+                }
+            }
+            Msg::RecentChosen(command) => {
+                self.recent_hover = None;
+                // A flyout stays open when a button in it is clicked: close it, as a menu would.
+                _ = self.recent_button.request_native_object(|result| {
+                    let closed = result
+                        .map_err(|error| format!("{error:?}"))
+                        .and_then(|object| {
+                            windows_core::Interface::cast::<crate::winui::Button>(&object)
+                                .and_then(|button| button.Flyout())
+                                .and_then(|flyout| flyout.Hide())
+                                .map_err(|error| error.to_string())
+                        });
+                    if let Err(error) = closed {
+                        crate::log::log!("could not close Open recent: {error}");
+                    }
+                });
+                self.run(command);
             }
             Msg::ZoomSlider(position) => {
                 let zoom = slider_to_zoom(position);
@@ -1670,7 +1942,15 @@ impl Editor {
                     self.advance_self_test();
                 }
             }
-            "changed" => self.dirty = true,
+            // The page differs from the saved file, or is back to it (edits undone).
+            "changed" => {
+                self.page_changed = true;
+                self.dirty = true;
+            }
+            "unchanged" => {
+                self.page_changed = false;
+                self.dirty = self.kept_changes;
+            }
             // A click or typing in the page: styles are for the cursor again.
             "used" => self.selected_headings.clear(),
             "state" => self.read_state(&message),
@@ -1774,7 +2054,20 @@ impl Editor {
             kind,
             list,
             has_selection: flag("hasSelection"),
+            table: read_table_state(&message["table"]),
         };
+        self.link = read_link_state(&message["link"]);
+        // Table Layout goes when the cursor leaves the table, and Link when it leaves the link,
+        // as in Word: back to the tab selected before it.
+        let gone = match self.tab {
+            Tab::TableLayout => self.selection.table.is_none(),
+            Tab::Link => self.link.is_none(),
+            _ => false,
+        };
+        if gone {
+            self.tab_from = self.tab;
+            self.tab = self.tab_before_contextual;
+        }
         self.selected_text = message["selectedText"].as_str().unwrap_or_default().to_string();
         self.caret = message["caret"].as_i64().map(|caret| caret as i32);
     }
@@ -1793,7 +2086,7 @@ impl Editor {
                     Some(markdown) => markdown.to_string(),
                     None => self.markdown_of(&message["doc"]),
                 };
-                if self.write(&path, &markdown)
+                if self.write(&path, &markdown, id)
                     && let Some(pending) = then
                 {
                     self.continue_pending(pending);
@@ -1842,6 +2135,8 @@ impl Editor {
                     self.page.post(json!({
                         "type": "load",
                         "doc": bridge::to_pm(&document),
+                        // The Markdown view's changes: not saved yet, and not undone in it.
+                        "changed": self.page_changed,
                     }));
                 }
                 self.focus_page();
@@ -1979,6 +2274,28 @@ impl Editor {
         hook_styles_box(&self.styles_box, &self.styles_box_hooked);
     }
 
+    /// File › Open recent's tooltip, set on the native button: Reactor allows no tooltip on a
+    /// view with a flyout. Once for each button (a new one comes with each visit to the File tab).
+    fn hook_recent_button(&self) {
+        hook_button(&self.recent_button, &self.recent_button_hooked, RECENT_TIP, false);
+    }
+
+    /// The Xs on Open recent's rows: a tooltip each, which Reactor allows nowhere in a flyout,
+    /// and no padding, so the icon fits at 24 pixels square. Each X is mounted (though unseen)
+    /// from when the list opens, so this has it before the pointer comes to its row.
+    fn hook_recent_removes(&self) {
+        for (button, hooked) in &self.recent_removes {
+            hook_button(button, hooked, RECENT_REMOVE_TIP, true);
+        }
+    }
+
+    /// Hooks the Xs again whatever their addresses: new ones may be where old ones were freed.
+    fn rehook_recent_removes(&self) {
+        for (_, hooked) in &self.recent_removes {
+            hooked.set(0);
+        }
+    }
+
     /// Finds the window once it is on screen, and moves it back to where it was last session.
     fn find_window(&self) {
         if self.close_guard.window.get() != 0 {
@@ -2060,7 +2377,7 @@ impl Editor {
         self.words = None;
         self.forget_spelling();
         self.ignored_once.clear();
-        self.dirty = false;
+        self.mark_clean();
         // Another document: the tag was for the one before.
         self.hide_saved_tag();
         self.page.post(json!({
@@ -2078,6 +2395,13 @@ impl Editor {
             Command::OpenRecent(index) => {
                 if let Some(path) = self.recent.get(index).cloned() {
                     self.confirm_discard(Pending::OpenFile(path));
+                }
+            }
+            Command::RemoveRecent(index) => {
+                if let Some(path) = self.recent.get(index).cloned() {
+                    self.recent = recent::remove(&path);
+                    // The rows below it are new, with new Xs.
+                    self.rehook_recent_removes();
                 }
             }
             Command::ClearRecent => self.recent = recent::clear(),
@@ -2162,8 +2486,16 @@ impl Editor {
                     self.show_syntax = !self.show_syntax;
                 }
             }
+            // In a link of its kind, Insert › Link and Ctrl+K edit it, as in Word.
+            Command::Link if self.link.as_ref().is_some_and(|link| !link.page) => {
+                self.run(Command::LinkAction(LinkCommand::Edit));
+            }
+            Command::PageLink if self.link.as_ref().is_some_and(|link| link.page) => {
+                self.run(Command::LinkAction(LinkCommand::Edit));
+            }
             Command::Link => self.open_dialog(DialogKind::Link),
             Command::PageLink => self.open_dialog(DialogKind::PageLink),
+            Command::LinkAction(command) => self.link_command(command),
             Command::Insert(Insert::Image) => self.open_dialog(DialogKind::Image),
             Command::Insert(Insert::Video) => self.open_dialog(DialogKind::Video),
             Command::Insert(insert) => {
@@ -2216,6 +2548,7 @@ impl Editor {
                     Command::ToggleDone => json!({ "name": "toggleDone" }),
                     Command::Indent => json!({ "name": "indent" }),
                     Command::Outdent => json!({ "name": "outdent" }),
+                    Command::Table(table) => table.message(),
                     _ => return,
                 };
                 self.edit(message);
@@ -2244,6 +2577,38 @@ impl Editor {
         });
         let node = doc["content"][0].clone();
         self.edit(json!({ "name": "insert", "node": node }));
+    }
+
+    /// The Link tab's commands, for the link at the cursor.
+    fn link_command(&mut self, command: LinkCommand) {
+        let Some(link) = self.link.clone().filter(|_| self.mode == Mode::Visual) else {
+            return;
+        };
+        match command {
+            // The whole link is selected first, so what the dialog gives replaces it.
+            LinkCommand::Edit => {
+                self.edit(json!({ "name": "linkAction", "action": "select" }));
+                let kind = if link.page {
+                    DialogKind::PageLink
+                } else {
+                    DialogKind::Link
+                };
+                self.dialog = Some(Dialog {
+                    kind,
+                    fields: vec![link.href, link.text],
+                });
+            }
+            LinkCommand::Open if !link.page => open_url(&link.href),
+            LinkCommand::Open => {}
+            LinkCommand::Copy => {
+                if !export::copy_text(&link.href) {
+                    self.report("The link could not be copied to the clipboard.".to_string());
+                }
+            }
+            LinkCommand::Remove => {
+                self.edit(json!({ "name": "linkAction", "action": "remove" }));
+            }
+        }
     }
 
     fn open_dialog(&mut self, kind: DialogKind) {
@@ -2531,18 +2896,20 @@ impl Editor {
         self.request(Purpose::Save { path, then }, what);
     }
 
-    /// Writes the page's Markdown to `path`; whether that worked.
-    fn write(&mut self, path: &std::path::Path, markdown: &str) -> bool {
+    /// Writes the page's Markdown, from the page's reply `id`, to `path`; whether that worked.
+    fn write(&mut self, path: &std::path::Path, markdown: &str, id: u64) -> bool {
         match std::fs::write(path, markdown) {
             Ok(()) => {
-                self.dirty = false;
+                self.mark_clean();
                 self.just_saved = true;
                 self.status = format!("Saved {} at {}", file_name(path), now());
                 self.problem = None;
                 self.remember_file(path);
                 self.path = Some(path.to_path_buf());
                 self.read_file_info();
-                self.page.post(json!({ "type": "saved" }));
+                // The page compares what that reply sent with what it has now: it says if it
+                // changed while the file was being written.
+                self.page.post(json!({ "type": "saved", "id": id }));
                 if self.self_test.is_some() {
                     crate::log::log!("self-test: saved {}", path.display());
                     std::process::exit(0);
@@ -2609,8 +2976,59 @@ impl Editor {
                         found.start,
                         found.end
                     );
-                    self.select(found.start, found.end, 0.33);
-                    self.edit(json!({ "name": "inline", "mark": "bold" }));
+                    match (
+                        std::env::var("KB_SELF_TEST_LINK"),
+                        std::env::var("KB_SELF_TEST_TABLE"),
+                    ) {
+                        // KB_SELF_TEST_LINK: the cursor in the first result (in a link), then the
+                        // Link tab's page commands: "remove", or "edit:<address>" and
+                        // "editPage:<page>" (select the link, then give the dialog's address or
+                        // page and an empty text, as Edit Link does).
+                        (Ok(commands), _) => {
+                            self.select(found.start + 1, found.start + 1, 0.33);
+                            for command in commands.split(',').map(str::trim) {
+                                crate::log::log!("self-test: link {command}");
+                                let select = json!({ "name": "linkAction", "action": "select" });
+                                match command.split_once(':') {
+                                    Some(("edit", href)) => {
+                                        self.edit(select);
+                                        self.edit(json!({ "name": "link", "href": href }));
+                                    }
+                                    Some(("editPage", page)) => {
+                                        self.edit(select);
+                                        self.edit(json!({ "name": "pageLink", "page": page }));
+                                    }
+                                    _ => self.edit(json!({ "name": "linkAction", "action": command })),
+                                }
+                            }
+                        }
+                        // KB_SELF_TEST_TABLE: the cursor at the first result (in a table), then
+                        // Table Layout's commands, by the page's names, with any argument after
+                        // a colon: "columnLeft,align:right,sort:desc,toText:comma".
+                        (_, Ok(commands)) => {
+                            self.select(found.start, found.start, 0.33);
+                            for command in commands.split(',').map(str::trim) {
+                                let (action, argument) =
+                                    command.split_once(':').unwrap_or((command, ""));
+                                crate::log::log!("self-test: table {action} {argument}");
+                                self.edit(json!({
+                                    "name": "table",
+                                    "action": action,
+                                    "align": argument,
+                                    "descending": argument == "desc",
+                                    "separator": argument,
+                                }));
+                            }
+                        }
+                        (_, Err(_)) => {
+                            self.select(found.start, found.end, 0.33);
+                            self.edit(json!({ "name": "inline", "mark": "bold" }));
+                            // KB_SELF_TEST_UNDO: undo it again, which leaves nothing unsaved.
+                            if std::env::var_os("KB_SELF_TEST_UNDO").is_some() {
+                                self.edit(json!({ "name": "undo" }));
+                            }
+                        }
+                    }
                 }
                 if let Some(test) = self.self_test.as_mut() {
                     test.step = 4;
@@ -2619,6 +3037,7 @@ impl Editor {
                 self.check_spelling();
             }
             _ => {
+                crate::log::log!("self-test: unsaved changes: {}", self.dirty);
                 crate::log::log!("self-test: {} spelling issues", self.spelling.len());
                 for issue in self.spelling.iter().take(5) {
                     crate::log::log!(
@@ -2674,6 +3093,20 @@ impl Editor {
             let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
             self.request(Purpose::Save { path, then: None }, what);
         }
+    }
+
+    /// A change the app made itself (Document Properties, the dictionary, the document's
+    /// theme, an import): unsaved until a save, whatever is undone in the page.
+    fn keep_change(&mut self) {
+        self.kept_changes = true;
+        self.dirty = true;
+    }
+
+    /// The page matches the file: just opened or saved.
+    fn mark_clean(&mut self) {
+        self.page_changed = false;
+        self.kept_changes = false;
+        self.dirty = false;
     }
 
     /// Shows `message` above the page, for something that went wrong or needs the user.
@@ -3102,7 +3535,7 @@ impl Editor {
         if self.mode == Mode::Source {
             self.request(Purpose::AddToDictionary(word), "markdown");
         } else if dictionary::add(&mut self.properties, &word) {
-            self.dirty = true;
+            self.keep_change();
         }
     }
 
@@ -3125,7 +3558,7 @@ impl Editor {
             self.request(Purpose::SetDictionary(words), "markdown");
         } else if words != dictionary::terms(&self.properties) {
             dictionary::set(&mut self.properties, &words);
-            self.dirty = true;
+            self.keep_change();
         }
     }
 
