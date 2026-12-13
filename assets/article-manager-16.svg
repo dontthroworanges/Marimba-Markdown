@@ -31,5 +31,5 @@
     <rect y="80" width="144" height="144" fill="url(#p)"/>
     <rect y="80" width="144" height="144" rx="31.68" stroke="#A88CFF" stroke-width="11.0769230769231" opacity=".38" filter="url(#rim)"/>
   </g>
-  <path d="M16 208V96H34.48L72 152L109.52 96H128V208H111.2V129.6L72 183.36L32.8 129.6V208Z" fill="#fff"/>
+  <path d="M32 192V112H49.6L72 152L94.4 112H112V192H96V136L72 174.4L48 136V192Z" fill="#fff"/>
 </svg>
