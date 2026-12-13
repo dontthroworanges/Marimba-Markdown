@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <clipPath id="body"><path d="M64 8H200A24 24 0 0 1 224 32V224A24 24 0 0 1 200 248H64A32 32 0 0 1 32 216V40A32 32 0 0 1 64 8Z"/></clipPath>
+    <clipPath id="badge"><rect y="104" width="120" height="120" rx="26.4"/></clipPath>
+    <linearGradient id="b1" x1="32" y1="0" x2="224" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#DCD0FF"/><stop offset=".2" stop-color="#B7A0FF"/><stop offset=".5" stop-color="#A78BFF"/><stop offset="1" stop-color="#BE9BFF"/></linearGradient>
+    <radialGradient id="w1" gradientUnits="userSpaceOnUse" cx="224" cy="8" r="125"><stop stop-color="#FFB5CF"/><stop offset=".35" stop-color="#F3A8E4" stop-opacity=".8"/><stop offset="1" stop-color="#C79BFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="b2" x1="32" y1="0" x2="224" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#A48AFF"/><stop offset=".25" stop-color="#7B57FA"/><stop offset=".6" stop-color="#7650F5"/><stop offset="1" stop-color="#8E5CF6"/></linearGradient>
+    <radialGradient id="w2" gradientUnits="userSpaceOnUse" cx="224" cy="88" r="110"><stop stop-color="#D873EA"/><stop offset="1" stop-color="#9A60F5" stop-opacity="0"/></radialGradient>
+    <linearGradient id="b3" x1="70" y1="168" x2="200" y2="248" gradientUnits="userSpaceOnUse"><stop stop-color="#3310A0"/><stop offset=".5" stop-color="#4319C4"/><stop offset="1" stop-color="#5E2FF0"/></linearGradient>
+    <linearGradient id="t1" x1="56" y1="0" x2="200" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#F4EFFF"/><stop offset="1" stop-color="#FFEAF5"/></linearGradient>
+    <linearGradient id="t2" x1="90" y1="0" x2="200" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#AD93FF"/><stop offset="1" stop-color="#DDB0FF"/></linearGradient>
+    <linearGradient id="t3" x1="90" y1="0" x2="208" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#6A40F0"/><stop offset="1" stop-color="#9468FF"/></linearGradient>
+    <linearGradient id="p" x1="6" y1="108.615384615385" x2="108" y2="216.8" gradientUnits="userSpaceOnUse"><stop stop-color="#8E6BFF"/><stop offset=".3" stop-color="#6137E4"/><stop offset=".62" stop-color="#3C15AE"/><stop offset="1" stop-color="#220478"/></linearGradient>
+    <filter id="rim" x="-20" y="84" width="160" height="160" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5.76923076923077"/></filter>
+    <filter id="sh" x="0" y="-20" width="256" height="296" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <g clip-path="url(#body)">
+    <path d="M32 144H224V248H32Z" fill="url(#b3)"/>
+    <rect x='104' y='200' width='96' height='16' rx='8' fill='url(#t3)'/>
+    <path d="M32 64H224V144A24 24 0 0 1 200 168H56A24 24 0 0 1 32 144Z" transform="translate(0 5)" fill="#1C0666" opacity=".5" filter="url(#sh)"/>
+    <path d="M32 64H224V144A24 24 0 0 1 200 168H56A24 24 0 0 1 32 144Z" fill="url(#b2)"/>
+    <path d="M32 64H224V144A24 24 0 0 1 200 168H56A24 24 0 0 1 32 144Z" fill="url(#w2)"/>
+    <rect x='104' y='120' width='96' height='16' rx='8' fill='url(#t2)'/>
+    <path d="M32 8H224V64A24 24 0 0 1 200 88H64A32 32 0 0 0 32 120Z" transform="translate(0 5)" fill="#2A0B8C" opacity=".45" filter="url(#sh)"/>
+    <path d="M32 8H224V64A24 24 0 0 1 200 88H64A32 32 0 0 0 32 120Z" fill="url(#b1)"/>
+    <path d="M32 8H224V64A24 24 0 0 1 200 88H64A32 32 0 0 0 32 120Z" fill="url(#w1)"/>
+    <rect x='56' y='40' width='144' height='16' rx='8' fill='url(#t1)' opacity='.6'/>
+    <rect y="108" width="120" height="120" rx="26.4" fill="#1C0666" opacity=".4" filter="url(#sh)"/>
+  </g>
+  <g clip-path="url(#badge)">
+    <rect y="104" width="120" height="120" fill="url(#p)"/>
+    <rect y="104" width="120" height="120" rx="26.4" stroke="#A88CFF" stroke-width="9.23076923076923" opacity=".38" filter="url(#rim)"/>
+  </g>
+  <path d="M16 200V128H39.74L60 172.64L80.26 128H104V200H87.28V156.08L67.02 200H52.98L32.72 156.08V200Z" fill="#fff"/>
+</svg>

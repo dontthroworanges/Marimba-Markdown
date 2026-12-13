@@ -105,7 +105,7 @@ src/
 web/
   index.html, editor.css, editor.js   the page: Tiptap set up for the SharePoint dialect
   bundle-entry.js, package.json       what goes into vendor/tiptap.js (npm run build)
-assets/              the app icon: Fluent UI's color "Book Database" (MIT, see LICENSE-fluentui-system-icons),
+assets/              the app icon (article-manager*),
                      as SVG, the exe/window .ico (embedded by build.rs) and PNGs for the title bar and About;
                      and the Fluent icon font for the ribbon and menus, FluentSystemIcons-Regular.ttf (MIT,
                      same license), copied beside the exe by build.rs

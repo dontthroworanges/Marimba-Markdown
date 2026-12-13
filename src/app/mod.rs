@@ -697,13 +697,13 @@ fn hook_button(
 }
 /// The version, from Cargo.toml.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The app's icon: Fluent UI's color "Book Database" (MIT), rendered from assets/app-icon.svg.
+/// The app's icon, rendered from assets/article-manager-16.svg and article-manager.svg.
 /// The 16px design for the title bar, at up to 300% scale.
-pub const APP_ICON_SMALL: &[u8] = include_bytes!("../../assets/app-icon-16.png");
-/// The 32px design, large, for Settings › About.
-pub const APP_ICON_LARGE: &[u8] = include_bytes!("../../assets/app-icon-32.png");
+pub const APP_ICON_SMALL: &[u8] = include_bytes!("../../assets/article-manager-titlebar.png");
+/// The full design, large, for Settings › About.
+pub const APP_ICON_LARGE: &[u8] = include_bytes!("../../assets/article-manager-about.png");
 /// The same icon as build.rs embeds in the exe for Explorer.
-const APP_ICON_ICO: &[u8] = include_bytes!("../../assets/app.ico");
+const APP_ICON_ICO: &[u8] = include_bytes!("../../assets/article-manager.ico");
 
 /// The window's icon file, for the taskbar and Alt+Tab. WinUI's AppWindow takes only a path to
 /// an .ico, so the copy built into the exe is written beside the settings (when it differs).
