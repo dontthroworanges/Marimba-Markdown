@@ -655,6 +655,12 @@ impl Editor {
                             .width(420.0),
                     ),
             ),
+            DialogKind::Update(update) => (
+                // The title has the version in it: set below.
+                "",
+                "Restart and update",
+                update_dialog_content(update),
+            ),
             DialogKind::Discard(_) => (
                 "Save changes?",
                 "Save",
@@ -706,16 +712,19 @@ impl Editor {
                 )
             }
         };
+        let title = match &dialog.kind {
+            DialogKind::Update(update) => format!("Update to version {}?", update.version),
+            _ => title.to_string(),
+        };
         let mut view = ContentDialog::new()
             .is_open(true)
             .title(title)
             .primary_button_text(primary)
-            .close_button_text(if matches!(dialog.kind, DialogKind::Exported(_)) {
-                "Close"
-            } else if matches!(dialog.kind, DialogKind::Imported(_)) {
-                "OK"
-            } else {
-                "Cancel"
+            .close_button_text(match dialog.kind {
+                DialogKind::Exported(_) => "Close",
+                DialogKind::Imported(_) => "OK",
+                DialogKind::Update(_) => "Later",
+                _ => "Cancel",
             })
             .on_closed(context.callback(Msg::DialogClosed));
         if matches!(dialog.kind, DialogKind::Discard(_)) {
@@ -723,6 +732,9 @@ impl Editor {
         }
         if matches!(dialog.kind, DialogKind::PandocMissing(_)) {
             view = view.secondary_button_text("Open Settings");
+        }
+        if matches!(dialog.kind, DialogKind::Exported(_)) {
+            view = view.secondary_button_text("Open folder");
         }
         view.content(content)
     }
@@ -2228,6 +2240,44 @@ fn imported_text(source: &std::path::Path, notes: &[String]) -> String {
         text += note;
     }
     text
+}
+
+/// The update dialog: what happens, what the release says about itself, and a link to it.
+fn update_dialog_content(update: &crate::update::Update) -> View {
+    let what = TextBlock::new()
+        .text(format!(
+            "Version {} has been downloaded (you have {APP_VERSION}). The app closes, updates \
+             itself and opens again. If this window has unsaved changes, you are asked about \
+             them first.",
+            update.version
+        ))
+        .text_wrapping(TextWrapping::Wrap);
+    let notes = match &update.notes {
+        Some(notes) => ScrollViewer::new()
+            .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
+            .max_height(220.0)
+            .content(
+                TextBlock::new()
+                    .text(notes.trim())
+                    .font_size(12.0)
+                    .foreground(MUTED)
+                    .text_wrapping(TextWrapping::Wrap),
+            ),
+        None => View::empty(),
+    };
+    let link = match HyperlinkButton::new().navigate_uri(update.page.as_str()) {
+        // Lined up with the text above.
+        Ok(button) => button
+            .margin(Thickness::new(-11.0, 0.0, 0.0, 0.0))
+            .content("View the release on GitHub")
+            .into(),
+        Err(_) => View::empty(),
+    };
+    StackPanel::new()
+        .spacing(12.0)
+        .width(420.0)
+        .children((what, notes, link))
+        .into()
 }
 
 fn exported_text(path: &std::path::Path, notes: &[String]) -> String {

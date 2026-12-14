@@ -24,6 +24,7 @@ mod style_menu;
 mod styles_box;
 mod text_themes;
 mod theme;
+mod updates;
 mod view;
 
 use crate::accessibility::Fix;
@@ -422,6 +423,8 @@ pub enum DialogKind {
     /// Document Properties › Theme › Apply: name this theme in the document (None: no theme)
     /// and save it, after saying so. The field is "1" once "Don't show this again" is checked.
     ApplyDocumentTheme(Option<String>),
+    /// This newer version is downloaded: install it now (which restarts the app), or later?
+    Update(crate::update::Update),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -434,6 +437,8 @@ pub enum Pending {
     Close,
     /// Run one of OneDrive's commands on the file, once it is saved.
     Cloud(cloud::Action),
+    /// Install this update, which closes the app.
+    Update(crate::update::Update),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -590,6 +595,14 @@ pub enum Msg {
     ChooseDefaultApp,
     /// The pointer came to the Settings page, perhaps back from Windows Settings.
     CheckDefaultApp,
+    /// Settings › About › Check for updates (or, once one is downloaded, Install and restart).
+    CheckForUpdates,
+    /// Settings › About › Check for updates automatically.
+    CheckUpdatesAtStart(bool),
+    /// Time to show how far the check or download has got (see `updates`).
+    UpdateTick,
+    /// A check for updates finished; whether the user asked for it, and what it found.
+    UpdateChecked(bool, Result<crate::update::Found, String>),
     /// Pandoc was looked for, to export this Markdown with (to this file, if known).
     ExportReady(
         ExportFormat,
@@ -760,6 +773,8 @@ pub struct Options {
     pub unsaved_badge: bool,
     /// Ask, before Document Properties › Theme › Apply, as it saves the document.
     pub ask_document_theme: bool,
+    /// Check GitHub for a newer version when the app starts (Settings › About).
+    pub check_updates: bool,
     /// Blank page kept below the caret while typing, in percent of the window's height.
     pub cursor_space: u8,
 }
@@ -866,6 +881,12 @@ pub struct Editor {
     /// OneDrive's command to start once the message is handled, and the one under way.
     cloud_request: Option<cloud::Action>,
     cloud_task: Option<ComponentTask>,
+    /// Where the check for a newer version is (see `updates`), and the work doing it.
+    update: updates::UpdateState,
+    update_task: Option<ComponentTask>,
+    /// While it runs: the percent downloaded, which the work sets and `update_tick` reads.
+    update_progress: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    update_tick: Option<ComponentTask>,
     dialog: Option<Dialog>,
     /// The picture or video being edited in the dialog, with all its attributes.
     pending_media: Option<Media>,
@@ -903,6 +924,14 @@ pub struct Editor {
     page_watched: bool,
     /// Where the cursor is, for highlighting the current heading.
     caret: Option<i32>,
+    /// Which heading the cursor is under, by index, as the visual page says with the cursor;
+    /// `None` before the first heading, and in the Markdown view.
+    caret_heading: Option<Option<usize>>,
+    /// In the Markdown view, how much longer the text is than when `headings` were found:
+    /// those after the cursor have moved that far, as the cursor comes before they do.
+    caret_shift: i32,
+    /// The length of the Markdown text `headings` were found in, if they were.
+    headings_length: Option<i32>,
     explorer_tab: ExplorerTab,
     /// What the last accessibility check found; `None` until the first one is done.
     pub(super) accessibility: Option<Rc<Vec<crate::accessibility::Issue>>>,
@@ -964,6 +993,9 @@ pub struct Editor {
     ribbon_layout: RibbonLayout,
     /// The theme the window shows (Windows' app mode when following the system).
     scheme: ColorScheme,
+    /// Whether the window has reported its theme yet: the first report is the theme it
+    /// opened in, which leaves the page's background as it was saved.
+    scheme_known: bool,
     /// The Windows accent color, for the title band.
     accent: Color,
     /// The palette the caption buttons were last colored for, once that has succeeded.
@@ -1189,6 +1221,10 @@ impl Component for Editor {
             synced: false,
             cloud_request: None,
             cloud_task: None,
+            update: updates::UpdateState::Idle,
+            update_task: None,
+            update_progress: std::sync::Arc::default(),
+            update_tick: None,
             dialog: None,
             pending_media: None,
             status: "Ready".into(),
@@ -1201,6 +1237,7 @@ impl Component for Editor {
                 document_editor: saved.document_editor,
                 unsaved_badge: saved.unsaved_badge,
                 ask_document_theme: !saved.no_document_theme_warning,
+                check_updates: !saved.no_update_check,
                 cursor_space: saved
                     .cursor_space
                     .filter(|space| CURSOR_SPACES.iter().any(|&(_, s)| s == *space))
@@ -1222,6 +1259,9 @@ impl Component for Editor {
             heading_menu: None,
             page_watched: false,
             caret: None,
+            caret_heading: None,
+            caret_shift: 0,
+            headings_length: None,
             explorer_tab: ExplorerTab::Headings,
             accessibility: None,
             last_accessibility_check: 0,
@@ -1273,6 +1313,7 @@ impl Component for Editor {
             styles_box_hooked: Rc::default(),
             problem: None,
             scheme: ColorScheme::Light,
+            scheme_known: false,
             accent: theme::system_accent(),
             captions: Rc::default(),
             self_test: std::env::var_os("KB_SELF_TEST").map(|output| SelfTest {
@@ -1288,6 +1329,10 @@ impl Component for Editor {
         if editor.path.is_none() {
             editor.tab = Tab::File;
         }
+        // Where this copy was made the default app before Markdown files had an icon of their
+        // own, they get it now.
+        std::thread::spawn(default_app::update_registration);
+        editor.start_updates(context);
         // The accent can change while the app runs; the title band and highlights follow it.
         let sender = context.sender();
         if let Err(error) = theme::watch_colors(move || {
@@ -1473,6 +1518,10 @@ impl Editor {
                 self.settings = Some(SettingsCategory::Options);
             }
             Msg::CheckDefaultApp => self.is_default_app = default_app::is_default(),
+            Msg::CheckForUpdates => self.check_for_updates(true, context),
+            Msg::CheckUpdatesAtStart(on) => self.options.check_updates = on,
+            Msg::UpdateTick => self.update_tick(context),
+            Msg::UpdateChecked(asked, found) => self.update_checked(asked, found),
             Msg::Export(label) => {
                 if let Some(&(_, format)) =
                     EXPORT_FORMATS.iter().find(|(name, _)| *name == label)
@@ -1571,6 +1620,14 @@ impl Editor {
             Msg::ResetThemeStyle(index) => self.reset_theme_style(index),
             Msg::ColorsChanged => self.accent = theme::system_accent(),
             Msg::ColorScheme(scheme) => {
+                // When the window's theme changes (View › Theme, or Windows' app mode while
+                // following it), the page's background follows it: dark in the dark theme,
+                // white in the light one. Switch Background still changes it afterwards.
+                crate::log::log!("window theme: {scheme:?} (known before: {})", self.scheme_known);
+                if self.scheme_known && scheme != self.scheme {
+                    self.dark_page = scheme == ColorScheme::Dark;
+                }
+                self.scheme_known = true;
                 self.scheme = scheme;
                 // The accent may have changed with the theme in Settings; read it again.
                 self.accent = theme::system_accent();
@@ -1938,6 +1995,9 @@ impl Editor {
         match message["type"].as_str().unwrap_or_default() {
             "ready" => {
                 self.page.set_ready();
+                // The cursor in the page, ready to type, as Word opens: a new page, or the
+                // start of the file opened with the window.
+                self.focus_page();
                 if self.self_test.is_some() {
                     self.advance_self_test();
                 }
@@ -1970,8 +2030,11 @@ impl Editor {
                         })
                         .collect();
                     self.set_headings(headings);
+                    self.headings_length = None;
                 } else if let Some(text) = message["source"].as_str() {
                     self.set_headings(source_headings(text));
+                    self.headings_length = Some(text.encode_utf16().count() as i32);
+                    self.caret_shift = 0;
                     if self.mode == Mode::Source {
                         self.set_dictionary(dictionary::source_terms(text));
                     }
@@ -2070,6 +2133,13 @@ impl Editor {
         }
         self.selected_text = message["selectedText"].as_str().unwrap_or_default().to_string();
         self.caret = message["caret"].as_i64().map(|caret| caret as i32);
+        self.caret_heading = message["heading"]
+            .as_i64()
+            .map(|index| usize::try_from(index).ok());
+        self.caret_shift = message["length"]
+            .as_i64()
+            .zip(self.headings_length)
+            .map_or(0, |(length, found)| length as i32 - found);
     }
 
     /// A copy of the page's content, asked for with `request`.
@@ -2256,6 +2326,7 @@ impl Editor {
                 .pandoc_path
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
+            no_update_check: !self.options.check_updates,
         };
         if *settings != next {
             next.save_changes(&settings);
@@ -2370,6 +2441,8 @@ impl Editor {
         self.selection = SelectionState::default();
         self.selected_text.clear();
         self.caret = None;
+        self.caret_heading = None;
+        self.caret_shift = 0;
         self.headings.clear();
         self.selected_headings.clear();
         self.matches = Rc::default();
@@ -2628,7 +2701,8 @@ impl Editor {
             | DialogKind::Exported(_)
             | DialogKind::Imported(_)
             | DialogKind::DeleteTheme(_)
-            | DialogKind::ApplyDocumentTheme(_) => Vec::new(),
+            | DialogKind::ApplyDocumentTheme(_)
+            | DialogKind::Update(_) => Vec::new(),
         };
         self.dialog = Some(Dialog { kind, fields });
     }
@@ -2672,6 +2746,22 @@ impl Editor {
             }
             DialogKind::PandocMissing(_) if result == ContentDialogResult::Secondary => {
                 self.settings = Some(SettingsCategory::Options);
+            }
+            DialogKind::Update(update) => {
+                if result == ContentDialogResult::Primary {
+                    self.install_update(update);
+                } else {
+                    self.update_later(&update);
+                    self.focus_page();
+                }
+            }
+            DialogKind::Exported(path) if result == ContentDialogResult::Secondary => {
+                if !show_in_folder(&path) {
+                    self.report(format!(
+                        "The folder of {} could not be opened.",
+                        file_name(&path)
+                    ));
+                }
             }
             _ if result != ContentDialogResult::Primary => self.focus_page(),
             DialogKind::PandocMissing(_) => open_url(crate::pandoc::DOWNLOAD_URL),
@@ -2808,6 +2898,7 @@ impl Editor {
                     self.cloud_request = Some(action);
                 }
             }
+            Pending::Update(update) => self.start_installing(&update),
         }
     }
 
@@ -3226,6 +3317,31 @@ fn same_markdown(a: &str, b: &str) -> bool {
 
 /// The headings of the Markdown view's text, each at the offset (in UTF-16 units, as the page
 /// counts) its line starts at.
+/// Which of `headings` the cursor at `caret` is under: the last one starting at or before it.
+/// The visual page says which, by index (`caret_heading`, clamped to the headings there are).
+/// Otherwise the heading positions are from when typing last paused, and the cursor would seem
+/// to pass the next heading while typing before it, so the cursor is taken back by how far the
+/// text has grown since (`shift`), which is where an edit just before it moved the headings.
+fn current_heading(
+    headings: &[HeadingInfo],
+    caret: Option<i32>,
+    caret_heading: Option<Option<usize>>,
+    shift: i32,
+) -> Option<usize> {
+    if headings.is_empty() {
+        return None;
+    }
+    match caret_heading {
+        Some(index) => index.map(|index| index.min(headings.len() - 1)),
+        None => {
+            let caret = caret? - shift;
+            headings
+                .iter()
+                .rposition(|heading| heading.position <= caret)
+        }
+    }
+}
+
 fn source_headings(text: &str) -> Vec<HeadingInfo> {
     let mut starts = vec![0];
     let mut position = 0;
@@ -3259,6 +3375,20 @@ pub(crate) fn open_url(url: &str) {
         return;
     }
     shell_open(url);
+}
+
+/// Opens File Explorer at the folder of `path`, with the file selected; whether that worked.
+fn show_in_folder(path: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    // Explorer reads `/select,` and the quoted path itself, so the argument is passed as is.
+    // Its exit code means nothing (it is 1 even when the folder opens), so only starting counts.
+    let started = std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn();
+    if let Err(error) = &started {
+        crate::log::log!("could not show {}: {error}", path.display());
+    }
+    started.is_ok()
 }
 
 /// Has Windows open `target` in the program for it; whether that worked.
@@ -3301,7 +3431,6 @@ impl Editor {
     pub fn outline(&self) -> Vec<OutlineEntry> {
         let mut occurrences: HashMap<(u8, String), usize> = HashMap::new();
         let mut entries: Vec<OutlineEntry> = Vec::new();
-        let mut current = None;
         for heading in &self.headings {
             let count = occurrences
                 .entry((heading.level, heading.text.clone()))
@@ -3312,9 +3441,6 @@ impl Editor {
                 occurrence: *count,
             };
             *count += 1;
-            if self.caret.is_some_and(|caret| heading.position <= caret) {
-                current = Some(entries.len());
-            }
             entries.push(OutlineEntry {
                 heading: heading.clone(),
                 key,
@@ -3328,7 +3454,12 @@ impl Editor {
                 .get(index + 1)
                 .is_some_and(|next| next.heading.level > level);
         }
-        if let Some(current) = current {
+        if let Some(current) = current_heading(
+            &self.headings,
+            self.caret,
+            self.caret_heading,
+            self.caret_shift,
+        ) {
             entries[current].current = true;
         }
         entries
@@ -4052,6 +4183,26 @@ mod tests {
         assert_eq!(headings.len(), 2);
         assert_eq!((headings[0].level, headings[0].position), (1, 0));
         assert_eq!((headings[1].level, headings[1].position), (2, 13));
+    }
+
+    #[test]
+    fn the_current_heading_stays_while_typing_before_the_next() {
+        // "# One\n\ntext\n\n## Two\n": Two starts at 13.
+        let headings = source_headings("# One\n\ntext\n\n## Two\n");
+        // The Markdown view: five characters typed at the end of "text" put the cursor at 16,
+        // past where Two was, but Two has moved on by five too.
+        assert_eq!(current_heading(&headings, Some(16), None, 5), Some(0));
+        assert_eq!(current_heading(&headings, Some(18), None, 5), Some(1));
+        assert_eq!(current_heading(&headings, Some(16), None, 0), Some(1));
+        // Deleting moves the cursor back, and the headings with it.
+        assert_eq!(current_heading(&headings, Some(10), None, -2), Some(0));
+        assert_eq!(current_heading(&headings, None, None, 0), None);
+        // The visual page says which heading, whatever the positions.
+        assert_eq!(current_heading(&headings, Some(16), Some(Some(0)), 0), Some(0));
+        assert_eq!(current_heading(&headings, Some(1), Some(None), 0), None);
+        // Before the headings have caught up with a new one.
+        assert_eq!(current_heading(&headings, Some(40), Some(Some(2)), 0), Some(1));
+        assert_eq!(current_heading(&[], Some(1), Some(Some(0)), 0), None);
     }
 
     #[test]

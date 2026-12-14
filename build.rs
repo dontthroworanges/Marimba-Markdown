@@ -20,6 +20,8 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon("assets/article-manager.ico");
+        // Markdown files' icon in Explorer (see src/app/default_app.rs, FILE_ICON_ID).
+        resource.set_icon_with_id("assets/markdown-file.ico", "2");
         // Task Manager and Explorer show these; they would otherwise be the crate's name.
         resource.set("FileDescription", "SharePoint Article Manager");
         resource.set("ProductName", "SharePoint Article Manager");

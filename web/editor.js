@@ -705,6 +705,7 @@ function visualState() {
     hasSelection: !empty,
     selectedText: selected,
     caret: from,
+    heading: headingAt(from),
     table: tableState(),
     link: linkState(),
   };
@@ -927,7 +928,26 @@ function tableToText(at, separator) {
 function sourceState() {
   const from = source.selectionStart;
   const to = source.selectionEnd;
-  return { kind: 'normal', level: 0, list: null, hasSelection: to > from, selectedText: source.value.slice(from, to).slice(0, 500), caret: from };
+  // The length lets the app tell how far the headings after the cursor have moved since it last
+  // had them (they come when typing pauses; the cursor comes at once).
+  return { kind: 'normal', level: 0, list: null, hasSelection: to > from, selectedText: source.value.slice(from, to).slice(0, 500), caret: from, length: source.value.length };
+}
+
+/**
+ * Which of outline()'s headings the cursor at `pos` is under: the last one starting at or before
+ * it, by index (-1 before the first). Sent with the cursor, so the Navigation pane does not
+ * compare it with heading positions from before the latest typing.
+ */
+function headingAt(pos) {
+  let index = -1;
+  editor.state.doc.nodesBetween(0, pos, (node, start) => {
+    if (node.type.name === 'heading') {
+      if (start + 1 <= pos) index++;
+      return false;
+    }
+    return node.type.name !== 'codeBlock';
+  });
+  return index;
 }
 
 /** The headings, with where each starts. */

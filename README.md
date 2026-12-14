@@ -9,6 +9,12 @@ SharePoint Article Manager is a "What You See is What You Get" (WYSIWYG) visual 
 
 ![Image of Main Application Window](/assets/ArticleManagerScreenshot.png)
 
+## Install
+
+Download `SharePointKBArticleManager-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/SharePointKBArticleManager/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `SharePointArticleManager.exe` at the top of the `SharePointKBArticleManager` folder. No installer is needed.
+
+The app checks for updates when it starts. When a new version is ready, click "Restart and update" to install it, or install it later from Settings › About. You can turn off the automatic check on that page.
+
 ## Current Features
 
 - Visual and Markdown editors that follow the current published [SharePoint Markdown Syntax](https://support.microsoft.com/en-us/sharepoint/knowledge-base/create-edit-knowledge-base-manually)

@@ -44,4 +44,8 @@ Orange-red sits in PowerPoint's colour family, blue near Word and Outlook, and g
 - `article-manager-32.svg`: the 24, 30, 32 and 36px `.ico` entries.
 - `article-manager.svg`: the 40px and larger `.ico` entries, the 192px About PNG and the 256px PNG.
 
+## Markdown file icon
+
+Explorer shows `assets/markdown-file.ico` for `.md` and `.markdown` files once the app opens them. It copies the layout of Word's document icon, measured from Word's own icon at 256, 32 and 16px: a page with a grey border and a wide curve at its top right corner, the app's sections where Word has its picture, and the M badge where Word has its W, with a gap cut round it in the sections. At 32 and 16px the badge moves to the bottom left corner and the border is one pixel, as in Word's. `tools/build-file-icon.ps1` makes it from the three app SVGs, so run it after `build-icon.ps1` to keep the colours matched. It writes `markdown-file.svg`, `-32.svg` and `-16.svg`, `markdown-file-256.png` and the `.ico`. The exe holds it as icon resource 2, which the registration in `src/app/default_app.rs` names.
+
 `render.ps1` renders with Microsoft Edge in headless mode. `ico.ps1` writes 32-bit BMP entries, plus a PNG entry at 256px.

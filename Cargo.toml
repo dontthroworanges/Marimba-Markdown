@@ -1,6 +1,6 @@
 [package]
 name = "kb-editor"
-version = "0.7.8"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 description = "SharePoint Article Manager: a native Markdown editor for SharePoint Knowledge Base articles"
@@ -27,7 +27,7 @@ windows-reactor-setup = "0.100.0"
 winresource = "0.1"
 
 [workspace]
-members = [".", "tools/bindgen", "tools/webview-bindgen"]
+members = [".", "launcher", "tools/bindgen", "tools/webview-bindgen"]
 
 # windows-reactor 0.100 only exposes RichEditBox as plain text. The vendored copy adds
 # `ElementRef::request_native_object` so the editor can reach the WinUI text object model, and

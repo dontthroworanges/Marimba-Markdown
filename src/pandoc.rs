@@ -147,11 +147,22 @@ pub fn print_html(
     let (body, notes) =
         convert_html(pandoc, ExportFormat::Pdf, markdown, crate::download::get)?;
     // No contents: a PDF has bookmarks.
-    let document = html_document(&body, markdown, &[], theme, target);
+    let document = with_heading_rules(&html_document(&body, markdown, &[], theme, target));
     let folder = Folder::new().map_err(|error| format!("No room to work in: {error}"))?;
     std::fs::write(folder.0.join(PRINT_FILE), document)
         .map_err(|error| format!("A temporary file could not be written: {error}"))?;
     Ok((folder, notes))
+}
+
+/// The rule under each H1 and H2 as a rule (`<hr>`) after it, for a PDF: a heading's own border
+/// would be tagged as part of the heading (see assets/export.css). An empty `<div>` would not do:
+/// Chromium leaves it out of the tags, and untagged content fails PDF/UA. Text never has `</h1>`
+/// in it, as `<` is escaped there.
+fn with_heading_rules(document: &str) -> String {
+    const RULE: &str = "<hr class=\"heading-rule\">";
+    document
+        .replace("</h1>", &format!("</h1>{RULE}"))
+        .replace("</h2>", &format!("</h2>{RULE}"))
 }
 
 fn html_document(

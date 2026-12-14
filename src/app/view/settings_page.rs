@@ -60,7 +60,7 @@ impl Editor {
             SettingsCategory::Options => self.options_page(context),
             SettingsCategory::Properties => self.properties_page(context),
             SettingsCategory::Themes => self.themes_page(context),
-            SettingsCategory::About => about_page(self.window_width),
+            SettingsCategory::About => self.about_page(context),
         };
         let categories = NavigationView::new()
             .pane_display_mode(NavigationViewPaneDisplayMode::Left)
@@ -504,32 +504,98 @@ impl Editor {
     }
 }
 
-/// Settings › About: what was the About box. Help › About opens it.
-fn about_page(window_width: f64) -> View {
-    category_page(
-        window_width,
-        "About",
-        vec![
-            app_card(),
-            TextBlock::new()
-                .text(
-                    "A native Windows editor for SharePoint Knowledge Base articles. It works \
-                     like Word, has a Markdown source view, and saves the Markdown files a \
-                     knowledge base imports.",
-                )
-                .text_wrapping(TextWrapping::Wrap)
-                .margin(Thickness::new(0.0, 16.0, 0.0, 4.0))
+impl Editor {
+    /// Settings › About: what was the About box (Help › About opens it), and updates.
+    fn about_page(&self, context: &mut ViewContext<Self>) -> View {
+        category_page(
+            self.window_width,
+            "About",
+            vec![
+                app_card(),
+                TextBlock::new()
+                    .text(
+                        "A native Windows editor for SharePoint Knowledge Base articles. It works \
+                         like Word, has a Markdown source view, and saves the Markdown files a \
+                         knowledge base imports.",
+                    )
+                    .text_wrapping(TextWrapping::Wrap)
+                    .margin(Thickness::new(0.0, 16.0, 0.0, 4.0))
+                    .into(),
+                HyperlinkButton::new()
+                    // A fixed, valid address, so this cannot fail.
+                    .navigate_uri(PROJECT_URL)
+                    .unwrap_or_default()
+                    // Line the link's text up with the text above.
+                    .margin(Thickness::new(-11.0, 0.0, 0.0, 0.0))
+                    .content("View the project on GitHub")
+                    .into(),
+                section("Updates"),
+                self.update_card(context),
+                card(
+                    "Check for updates automatically",
+                    "When the app starts, checks GitHub for a newer version and downloads it in \
+                     the background. You are asked before it is installed.",
+                    toggle(
+                        self.options.check_updates,
+                        context.callback(Msg::CheckUpdatesAtStart),
+                    ),
+                ),
+            ],
+        )
+    }
+
+    /// Check for updates: how the check is going, whether it started here or at startup, and
+    /// the button that checks, or installs what was downloaded.
+    fn update_card(&self, context: &mut ViewContext<Self>) -> View {
+        use super::updates::UpdateState;
+        let description = match &self.update {
+            UpdateState::Idle => format!("You have version {APP_VERSION}."),
+            UpdateState::Checking => "Checking GitHub for a newer version…".to_string(),
+            UpdateState::Downloading(percent) => {
+                format!("Downloading the new version… {percent}%")
+            }
+            UpdateState::UpToDate => format!("You're up to date (version {APP_VERSION})."),
+            UpdateState::Ready(update) => format!(
+                "Version {} is downloaded and ready to install. You have {APP_VERSION}.",
+                update.version
+            ),
+            UpdateState::Failed(error) => error.clone(),
+        };
+        let working = matches!(
+            self.update,
+            UpdateState::Checking | UpdateState::Downloading(_)
+        );
+        let label = if matches!(self.update, UpdateState::Ready(_)) {
+            "Install and restart"
+        } else {
+            "Check for updates"
+        };
+        let ring = if working {
+            ProgressRing::new()
+                .is_active(true)
+                .width(20.0)
+                .height(20.0)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into()
+        } else {
+            View::empty()
+        };
+        card(
+            "Check for updates",
+            &description,
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(12.0)
+                .children((
+                    ring,
+                    Button::new()
+                        .is_enabled(!working)
+                        .on_click(context.message(Msg::CheckForUpdates))
+                        .content(TextBlock::new().text(label)),
+                ))
                 .into(),
-            HyperlinkButton::new()
-                // A fixed, valid address, so this cannot fail.
-                .navigate_uri(PROJECT_URL)
-                .unwrap_or_default()
-                // Line the link's text up with the text above.
-                .margin(Thickness::new(-11.0, 0.0, 0.0, 0.0))
-                .content("View the project on GitHub")
-                .into(),
-        ],
-    )
+        )
+    }
 }
 
 /// The app's icon, name and version, on a card like a setting's.

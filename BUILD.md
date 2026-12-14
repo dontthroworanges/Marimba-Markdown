@@ -20,7 +20,24 @@ The page's files are in `web/`. A debug build serves them straight from there, s
 
 ## CI and releases
 
-GitHub Actions (`.github/workflows/`) builds and tests every push to `main` and every pull request on Windows, and checks that `web/vendor/tiptap.js` matches its sources. To release: bump `version` in `Cargo.toml` (and `Cargo.lock`), commit, then tag and push, e.g. `git tag v0.5.0 && git push origin v0.5.0`. The release workflow checks the tag against `Cargo.toml`, runs the tests, builds, and publishes a GitHub release with a zip of the exe and its runtime files. The exe is `SharePointArticleManager.exe`.
+GitHub Actions (`.github/workflows/`) builds and tests every push to `main` and every pull request on Windows, and checks that `web/vendor/tiptap.js` matches its sources. To release: bump `version` in `Cargo.toml` (and `Cargo.lock`), commit, then tag and push, e.g. `git tag v0.5.0 && git push origin v0.5.0`. The release workflow checks the tag against `Cargo.toml`, runs the tests, and publishes a GitHub release with the zip that `build/publish.ps1 -Zip` makes (run it yourself to see it; it writes to `publish/`). A tag with `beta`, `rc` or `alpha` in it makes a pre-release.
+
+**Release layout.** The zip holds one folder, `SharePointKBArticleManager`. The launcher sits at its top: it is in `launcher/`, built as `ArticleManagerLauncher.exe` and renamed `SharePointArticleManager.exe`. The app and its runtime files are in `app\`. People run the top exe, which starts `app\SharePointArticleManager.exe` with the same arguments.
+
+**Updates.** The app checks GitHub's latest release at startup and skips pre-releases. Turning off Settings › About › "Check for updates automatically" stops the startup check; the button on that page still checks (`src/update.rs`, `src/app/updates.rs`). When there is a newer release, the app:
+
+1. downloads its `SharePointKBArticleManager-<version>-win-x64.zip` to `%LOCALAPPDATA%\SharePoint Article Manager\Updates`;
+2. checks it against the SHA-256 digest GitHub gives for it;
+3. unpacks it and offers to restart.
+
+Restarting runs the new launcher with `--apply-update --target <install folder> --wait <app's process id>`. Once the app has quit, the launcher:
+
+1. copies the new `app\` beside the old one;
+2. swaps them, keeping `app.old` to roll back to until the swap is done;
+3. copies the top-level files;
+4. starts the new version.
+
+If the folder needs administrator rights, it asks for them. Only a copy running from this layout can update itself, so keep the asset's name and layout when changing the workflow.
 
 ## What it supports
 

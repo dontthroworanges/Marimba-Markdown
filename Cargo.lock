@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "kb-editor"
-version = "0.7.8"
+version = "0.8.0"
 dependencies = [
  "comrak",
  "raw-window-handle",
@@ -235,6 +235,13 @@ dependencies = [
  "windows-reference",
  "winresource",
  "zip",
+]
+
+[[package]]
+name = "kb-launcher"
+version = "1.0.0"
+dependencies = [
+ "winresource",
 ]
 
 [[package]]

@@ -24,9 +24,9 @@ jobs:
         run: cargo clippy --locked -- -D warnings
         continue-on-error: true # advisory until the existing warnings are cleared
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked -p kb-editor -p kb-launcher
       - name: Build (release)
-        run: cargo build --release --locked
+        run: cargo build --release --locked -p kb-editor -p kb-launcher
 
   web-bundle:
     # web/vendor/tiptap.js is checked in; make sure it matches its sources.

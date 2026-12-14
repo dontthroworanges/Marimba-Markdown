@@ -1,0 +1,25 @@
+# The small exe at the top of a release folder:
+#
+#   SharePointKBArticleManager\
+#     SharePointArticleManager.exe   <- this launcher (built as ArticleManagerLauncher.exe and
+#                                       renamed by build/publish.ps1)
+#     app\                           <- the app, with the Windows App SDK runtime beside it
+#       SharePointArticleManager.exe
+#
+# It starts app\SharePointArticleManager.exe, and installs updates, which a running app cannot do
+# to its own files. It needs nothing but Windows.
+[package]
+name = "kb-launcher"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Starts SharePoint Article Manager and installs its updates"
+
+[[bin]]
+# Not SharePointArticleManager: two exes of that name would collide in target\.
+name = "ArticleManagerLauncher"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"

@@ -37,24 +37,13 @@ jobs:
           "VERSION=$version" | Out-File -Append $env:GITHUB_ENV
 
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked -p kb-editor -p kb-launcher
 
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: Package
+      # The launcher with the app in app\ beside it, zipped (see build/publish.ps1). The app's
+      # update check downloads this .zip from the latest release, so keep its name.
+      - name: Build and package
         shell: pwsh
-        run: |
-          $dest = "SharePointKBArticleManager-$env:VERSION-win-x64"
-          New-Item -ItemType Directory $dest | Out-Null
-          # The exe plus the Windows App SDK runtime copied beside it; not cargo's build folders.
-          $skip = 'build', 'deps', 'examples', 'incremental', '.fingerprint'
-          Get-ChildItem target/release | Where-Object {
-            $_.Name -notin $skip -and $_.Extension -notin '.d', '.pdb', '.exp', '.lib', '.rlib'
-          } | Copy-Item -Destination $dest -Recurse
-          Copy-Item LICENSE, README.md $dest
-          Compress-Archive -Path $dest -DestinationPath "$dest.zip"
-          "ASSET=$dest.zip" | Out-File -Append $env:GITHUB_ENV
+        run: ./build/publish.ps1 -Zip
 
       - name: Publish release
         env:

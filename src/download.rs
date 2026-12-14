@@ -1,5 +1,6 @@
-//! Downloading a page's pictures, with Windows' own HTTP client (WinHTTP). Nothing is sent but
-//! the request: no cookies from a browser, and not the user's Windows sign-in.
+//! Downloading a page's pictures, and the app's updates (see `crate::update`), with Windows' own
+//! HTTP client (WinHTTP). Nothing is sent but the request: no cookies from a browser, and not the
+//! user's Windows sign-in.
 
 use core::ffi::c_void;
 
@@ -75,6 +76,7 @@ const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
 const WINHTTP_OPTION_AUTOLOGON_POLICY: u32 = 77;
 const WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH: u32 = 2;
 const WINHTTP_QUERY_STATUS_CODE: u32 = 19;
+const WINHTTP_QUERY_CONTENT_LENGTH: u32 = 5;
 const WINHTTP_QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
 
 /// A WinHTTP handle, closed when it is done with.
@@ -164,9 +166,76 @@ impl<'a> Address<'a> {
 
 /// The bytes at a web address, or why there are none.
 pub fn get(address: &str) -> Result<Vec<u8>, String> {
-    let address = Address::parse(address).ok_or("it is not a web address")?;
-    let end = std::time::Instant::now() + WHOLE;
-    let (agent, verb) = (wide("Mozilla/5.0"), wide("GET"));
+    let request = Request {
+        address,
+        agent: "Mozilla/5.0",
+        headers: &[],
+        max_bytes: MAX_BYTES as u64,
+        whole: WHOLE,
+    };
+    let mut bytes = Vec::new();
+    match fetch(&request, |part, _| {
+        bytes.extend_from_slice(part);
+        Ok(())
+    }) {
+        Ok(()) => Ok(bytes),
+        Err(Failure::Status(401 | 403)) => Err("it needs a sign-in".into()),
+        Err(Failure::Status(404 | 410)) => Err("it was not found".into()),
+        Err(Failure::Status(status)) => Err(format!("the server answered {status}")),
+        Err(Failure::Other(reason)) => Err(reason),
+    }
+}
+
+/// What to ask a web server for.
+pub struct Request<'a> {
+    pub address: &'a str,
+    /// Who is asking (the User-Agent header).
+    pub agent: &'a str,
+    /// More headers: name and value.
+    pub headers: &'a [(&'a str, &'a str)],
+    /// The most to read; more is a failure.
+    pub max_bytes: u64,
+    /// How long the whole of it may take.
+    pub whole: std::time::Duration,
+}
+
+/// Why a request failed.
+#[derive(Debug, PartialEq)]
+pub enum Failure {
+    /// The server answered with this status, not 200.
+    Status(u32),
+    /// Why, for the user: it follows "because" or a colon.
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Self::Other(reason)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(reason: &str) -> Self {
+        Self::Other(reason.into())
+    }
+}
+
+/// Asks for `request` and hands what comes back to `receive`, part by part, with the length the
+/// server gave for the whole, if it did. An error from `receive` stops it.
+pub fn fetch(
+    request: &Request,
+    mut receive: impl FnMut(&[u8], Option<u64>) -> Result<(), String>,
+) -> Result<(), Failure> {
+    let address = Address::parse(request.address).ok_or("it is not a web address")?;
+    let end = std::time::Instant::now() + request.whole;
+    let max_bytes = request.max_bytes;
+    let (agent, verb) = (wide(request.agent), wide("GET"));
+    let headers: String = request
+        .headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    let headers = wide(&headers);
     let (server, path) = (wide(address.server), wide(&address.path));
     let null = std::ptr::null::<u16>;
     // SAFETY: the strings are null-terminated and outlive the calls; the rest may be null.
@@ -208,8 +277,14 @@ pub fn get(address: &str) -> Result<Vec<u8>, String> {
             size_of::<u32>() as u32,
         )
     })?;
-    // SAFETY: the request is open, and has no headers or body of its own.
-    succeeded(unsafe { WinHttpSendRequest(request.0, null(), 0, std::ptr::null(), 0, 0, 0) })?;
+    // The headers' length leaves out the null at the end.
+    let headers_length = (headers.len() - 1) as u32;
+    let headers = if headers_length == 0 { null() } else { headers.as_ptr() };
+    // SAFETY: the request is open, the headers are as long as the length given, and there is no
+    // body.
+    succeeded(unsafe {
+        WinHttpSendRequest(request.0, headers, headers_length, std::ptr::null(), 0, 0, 0)
+    })?;
     // SAFETY: the request was sent.
     succeeded(unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) })?;
     let (mut status, mut length) = (0_u32, size_of::<u32>() as u32);
@@ -224,13 +299,23 @@ pub fn get(address: &str) -> Result<Vec<u8>, String> {
             std::ptr::null_mut(),
         )
     })?;
-    match status {
-        200 => {}
-        401 | 403 => return Err("it needs a sign-in".into()),
-        404 | 410 => return Err("it was not found".into()),
-        status => return Err(format!("the server answered {status}")),
+    if status != 200 {
+        return Err(Failure::Status(status));
     }
-    let mut bytes = Vec::new();
+    let (mut total, mut length) = (0_u32, size_of::<u32>() as u32);
+    // SAFETY: as for the status. A response without a length fails, which leaves it unknown.
+    let total = (unsafe {
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            (&raw mut total).cast(),
+            &mut length,
+            std::ptr::null_mut(),
+        )
+    } != 0)
+        .then_some(u64::from(total));
+    let mut received = 0_u64;
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
         let mut read = 0;
@@ -244,12 +329,13 @@ pub fn get(address: &str) -> Result<Vec<u8>, String> {
             )
         })?;
         if read == 0 {
-            return Ok(bytes);
+            return Ok(());
         }
-        bytes.extend_from_slice(&buffer[..read as usize]);
-        if bytes.len() > MAX_BYTES {
+        received += u64::from(read);
+        if received > max_bytes {
             return Err("it is too large".into());
         }
+        receive(&buffer[..read as usize], total)?;
         if std::time::Instant::now() > end {
             return Err("the server took too long".into());
         }

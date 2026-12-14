@@ -190,3 +190,10 @@ html { scroll-behavior: smooth; }
   /* Not cut off: paper does not scroll. */
   pre { white-space: pre-wrap; }
 }
+/* In a PDF, the rule under an H1 or H2 is an element of its own after it (see
+   `pandoc::print_html`): Chromium tags a heading's border with the heading, which stretches the
+   heading's box past its text, and accessibility checkers then miss the heading. */
+:is(h1, h2):has(+ .heading-rule) { border-bottom: none; margin-bottom: 0; }
+.heading-rule { margin: 0; padding: 0; height: 0; border: none; border-top: 1px solid var(--heading-rule); break-before: avoid; break-after: avoid; }
+h1 + .heading-rule { margin-bottom: calc(0.4 * var(--h1-size)); }
+h2 + .heading-rule { margin-bottom: calc(0.4 * var(--h2-size)); }

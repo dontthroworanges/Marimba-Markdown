@@ -76,6 +76,8 @@ pub struct Settings {
     pub paragraph_size: Option<f32>,
     /// Settings › Options › Pandoc: where it is, if not where it is usually installed.
     pub pandoc: Option<String>,
+    /// Settings › About: do not check GitHub for a newer version when the app starts.
+    pub no_update_check: bool,
 }
 
 impl Settings {
@@ -116,7 +118,8 @@ impl Settings {
             no_document_theme_warning,
             cursor_space,
             paragraph_size,
-            pandoc
+            pandoc,
+            no_update_check
         );
         current
     }
@@ -151,6 +154,7 @@ impl Settings {
                 "cursor_space" => settings.cursor_space = value.parse().ok(),
                 "paragraph_size" => settings.paragraph_size = value.parse().ok(),
                 "pandoc" => settings.pandoc = Some(value.to_string()),
+                "no_update_check" => settings.no_update_check = value == "1",
                 _ => {}
             }
         }
@@ -188,6 +192,7 @@ impl Settings {
         if let Some(path) = &self.pandoc {
             text += &format!("pandoc={path}\n");
         }
+        text += &format!("no_update_check={}\n", u8::from(self.no_update_check));
         text
     }
 }
@@ -289,6 +294,7 @@ mod tests {
             cursor_space: Some(25),
             paragraph_size: Some(11.25),
             pandoc: Some(r"C:\My Tools\pandoc=3\pandoc.exe".into()),
+            no_update_check: true,
         };
         assert_eq!(Settings::parse(&settings.to_text()), settings);
     }

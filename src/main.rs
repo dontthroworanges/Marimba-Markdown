@@ -16,6 +16,7 @@ mod odt;
 mod pandoc;
 mod pdf_ua;
 mod themes;
+mod update;
 mod webview;
 mod winui;
 
