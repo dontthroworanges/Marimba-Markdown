@@ -1,6 +1,7 @@
 # SharePoint Article Manager
 
-[!IMPORTANT] **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
+> [!IMPORTANT]
+> **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
 
 SharePoint Article Manager is a "What You See is What You Get" (WYSIWYG) visual text editor for SharePoint specific Markdown files. The application offers a familiar, desktop based, Word-Like experience for creating and editing Markdown files specifically for the upcoming [SharePoint Knowledge Base](https://support.microsoft.com/en-us/sharepoint/knowledge-base/get-started-with-sharepoint-knowledge-base) document library feature. It is targeted at non-technical users such as content managers, human resources, marketing, business administration, etc. It does not require you to know or learn Markdown to write your KB articles. Just write documents how you are used to!
 
