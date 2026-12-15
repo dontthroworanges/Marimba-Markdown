@@ -19,12 +19,12 @@ fn main() {
     // that would stop the default rerun on any change, which the runtime copy above relies on.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("assets/article-manager.ico");
+        resource.set_icon("assets/marimba-markdown.ico");
         // Markdown files' icon in Explorer (see src/app/default_app.rs, FILE_ICON_ID).
         resource.set_icon_with_id("assets/markdown-file.ico", "2");
         // Task Manager and Explorer show these; they would otherwise be the crate's name.
-        resource.set("FileDescription", "SharePoint Article Manager");
-        resource.set("ProductName", "SharePoint Article Manager");
+        resource.set("FileDescription", "Marimba Markdown");
+        resource.set("ProductName", "Marimba Markdown");
         resource
             .compile()
             .expect("failed to embed the app icon (needs the Windows SDK's rc.exe)");

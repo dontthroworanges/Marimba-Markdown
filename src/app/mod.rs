@@ -669,7 +669,7 @@ enum Purpose {
 }
 
 /// The app's name, in the title bar and Settings › About.
-pub const APP_NAME: &str = "SharePoint Article Manager";
+pub const APP_NAME: &str = "Marimba Markdown";
 /// The last entry in File › Open recent.
 pub const CLEAR_RECENT: &str = "Clear list";
 /// File › Open recent's tooltip.
@@ -710,13 +710,13 @@ fn hook_button(
 }
 /// The version, from Cargo.toml.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// The app's icon, rendered from assets/article-manager-16.svg and article-manager.svg.
+/// The app's icon, rendered from assets/marimba-markdown-16.svg and marimba-markdown.svg.
 /// The 16px design for the title bar, at up to 300% scale.
-pub const APP_ICON_SMALL: &[u8] = include_bytes!("../../assets/article-manager-titlebar.png");
+pub const APP_ICON_SMALL: &[u8] = include_bytes!("../../assets/marimba-markdown-titlebar.png");
 /// The full design, large, for Settings › About.
-pub const APP_ICON_LARGE: &[u8] = include_bytes!("../../assets/article-manager-about.png");
+pub const APP_ICON_LARGE: &[u8] = include_bytes!("../../assets/marimba-markdown-about.png");
 /// The same icon as build.rs embeds in the exe for Explorer.
-const APP_ICON_ICO: &[u8] = include_bytes!("../../assets/article-manager.ico");
+const APP_ICON_ICO: &[u8] = include_bytes!("../../assets/marimba-markdown.ico");
 
 /// The window's icon file, for the taskbar and Alt+Tab. WinUI's AppWindow takes only a path to
 /// an .ico, so the copy built into the exe is written beside the settings (when it differs).
@@ -734,8 +734,41 @@ pub fn window_icon_path() -> Option<&'static str> {
     .as_deref()
 }
 
+/// The app's name before it was Marimba Markdown: its folders under %APPDATA% and %LOCALAPPDATA%
+/// had that name.
+const OLD_APP_NAME: &str = "SharePoint Article Manager";
+
+/// The first time the app runs as Marimba Markdown, gives the folders it kept its settings,
+/// recent files, themes and WebView2 data in under its old name the new name.
+fn move_old_folders() {
+    for variable in ["APPDATA", "LOCALAPPDATA"] {
+        let Some(base) = std::env::var_os(variable).map(PathBuf::from) else {
+            continue;
+        };
+        let (old, new) = (base.join(OLD_APP_NAME), base.join(APP_NAME));
+        if new.exists() || !old.is_dir() {
+            continue;
+        }
+        let Err(error) = std::fs::rename(&old, &new) else {
+            crate::log::log!("moved {} to {}", old.display(), new.display());
+            continue;
+        };
+        crate::log::log!("could not move {}: {error}", old.display());
+        // A copy of the app under its old name may still be open: the settings, recent files and
+        // themes are copied instead.
+        if variable == "APPDATA" && std::fs::create_dir_all(&new).is_ok() {
+            for entry in std::fs::read_dir(&old).into_iter().flatten().flatten() {
+                if entry.path().is_file() {
+                    _ = std::fs::copy(entry.path(), new.join(entry.file_name()));
+                }
+            }
+        }
+    }
+}
+
 /// Sets up what the page needs before the window opens (see `page::prepare_environment`).
 pub fn prepare() {
+    move_old_folders();
     page::prepare_environment();
     // The ribbon's and menus' icons are glyphs of the Fluent icon font.
     windows_reactor::set_font_icon_setup(view::icon_font);
@@ -2906,7 +2939,9 @@ impl Editor {
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                self.load(parse(text));
+                // Saved with the properties' new names.
+                let text = document_theme::renamed_old_keys(text);
+                self.load(parse(&text));
                 self.status = format!("Opened {}", file_name(&path));
                 self.problem = None;
                 self.remember_file(&path);

@@ -6,7 +6,11 @@
 use super::APP_NAME;
 
 /// What Windows calls the app's kind of file.
-const PROG_ID: &str = "SharePointArticleManager.Markdown";
+const PROG_ID: &str = "MarimbaMarkdown.Markdown";
+/// The kind of file and the app's name it was registered with when it was called SharePoint
+/// Article Manager.
+const OLD_PROG_ID: &str = "SharePointArticleManager.Markdown";
+const OLD_APP_NAME: &str = "SharePoint Article Manager";
 const EXTENSIONS: [&str; 2] = [".md", ".markdown"];
 /// The resource ID of Markdown files' icon in the exe (see build.rs): a page with the app's
 /// badge, as Office's documents have. The app's own icon is ID 1.
@@ -26,6 +30,8 @@ unsafe extern "system" {
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
+    fn RegDeleteTreeW(key: isize, subkey: *const u16) -> u32;
+    fn RegDeleteKeyValueW(key: isize, subkey: *const u16, name: *const u16) -> u32;
     fn RegGetValueW(
         key: isize,
         subkey: *const u16,
@@ -108,6 +114,7 @@ fn program_for(extension: &str) -> Option<String> {
 /// Registers the app, then opens its page in Settings › Apps › Default apps.
 pub fn choose() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    remove_old_registration();
     for (key, name, value) in registration(&exe.to_string_lossy()) {
         set(&key, &name, &value)
             .map_err(|code| std::io::Error::from_raw_os_error(code as i32).to_string())?;
@@ -122,6 +129,30 @@ pub fn choose() -> Result<(), String> {
         Ok(())
     } else {
         Err("Windows Settings did not open".into())
+    }
+}
+
+/// Takes away the registration the app made under its old name, so Default apps and Open with
+/// do not offer it beside Marimba Markdown. What is not there is skipped.
+fn remove_old_registration() {
+    let delete_tree = |key: &str| {
+        let key = wide(key);
+        // SAFETY: the string is null-terminated.
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
+    };
+    let delete_value = |key: &str, name: &str| {
+        let (key, name) = (wide(key), wide(name));
+        // SAFETY: the strings are null-terminated.
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+    };
+    delete_tree(&format!(r"Software\Classes\{OLD_PROG_ID}"));
+    delete_tree(&format!(r"Software\{OLD_APP_NAME}"));
+    delete_value(r"Software\RegisteredApplications", OLD_APP_NAME);
+    for extension in EXTENSIONS {
+        delete_value(
+            &format!(r"Software\Classes\{extension}\OpenWithProgids"),
+            OLD_PROG_ID,
+        );
     }
 }
 

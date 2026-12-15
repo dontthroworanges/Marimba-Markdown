@@ -137,9 +137,9 @@ impl Editor {
         let others = update::other_windows();
         if others > 0 {
             let windows = if others == 1 {
-                "the other SharePoint Article Manager window".to_string()
+                "the other Marimba Markdown window".to_string()
             } else {
-                format!("the {others} other SharePoint Article Manager windows")
+                format!("the {others} other Marimba Markdown windows")
             };
             self.report(format!(
                 "Close {windows}, then install the update: every window has to close before the \

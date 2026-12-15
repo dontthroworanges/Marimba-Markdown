@@ -1,19 +1,56 @@
 //! The document's own dictionary: the words its author chose to ignore when checking spelling,
-//! kept with the document in the `KBArticleManagerDictionary` property of its front matter, on one line and
+//! kept with the document in the `MarimbaMarkdownDictionary` property of its front matter, on one line and
 //! separated by semicolons:
 //!
 //! ```yaml
-//! KBArticleManagerDictionary: Contoso; Fabrikam; intranet
+//! MarimbaMarkdownDictionary: Contoso; Fabrikam; intranet
 //! ```
 
 use crate::markdown::{Properties, Property};
 use std::ops::Range;
 
 /// The property's name. Any case is read.
-pub const KEY: &str = "KBArticleManagerDictionary";
+pub const KEY: &str = "MarimbaMarkdownDictionary";
+/// Its name when the app was called SharePoint Article Manager: still read, and renamed to
+/// [`KEY`] when the document is opened (see [`renamed_old_keys`]).
+pub const OLD_KEY: &str = "KBArticleManagerDictionary";
 
 pub fn is_key(key: &str) -> bool {
-    key.trim().eq_ignore_ascii_case(KEY)
+    let key = key.trim();
+    key.eq_ignore_ascii_case(KEY) || key.eq_ignore_ascii_case(OLD_KEY)
+}
+
+/// A page's Markdown with the properties of its front matter that are named in `renames` as
+/// (old name, new name) renamed. Their values, and everything else, stay as they are.
+pub fn renamed_old_keys(markdown: &str, renames: &[(&str, &str)]) -> String {
+    let all: Vec<&str> = markdown.split('\n').collect();
+    let Some(inside) = front_matter(&all) else {
+        return markdown.to_string();
+    };
+    let mut changed = false;
+    let lines: Vec<String> = all
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            if inside.contains(&index) && !line.starts_with([' ', '\t']) {
+                if let Some((key, value)) = line.split_once(':') {
+                    let found = renames
+                        .iter()
+                        .find(|(old, _)| key.trim().eq_ignore_ascii_case(old));
+                    if let Some((_, new)) = found {
+                        changed = true;
+                        return format!("{new}:{value}");
+                    }
+                }
+            }
+            line.to_string()
+        })
+        .collect();
+    if changed {
+        lines.join("\n")
+    } else {
+        markdown.to_string()
+    }
 }
 
 /// The words in the document's dictionary.
@@ -66,7 +103,12 @@ pub fn set(properties: &mut Properties, words: &[String]) {
                 !is_key(&entry.key) || Some(index - 1) == first
             });
             match first {
-                Some(first) => entries[first].value = value,
+                Some(first) => {
+                    if entries[first].key.trim().eq_ignore_ascii_case(OLD_KEY) {
+                        entries[first].key = KEY.into();
+                    }
+                    entries[first].value = value;
+                }
                 None => entries.push(Property {
                     key: KEY.into(),
                     value,
@@ -355,7 +397,7 @@ mod tests {
         let saved = serialize(&page);
         assert_eq!(
             saved,
-            "---\ntitle: Page\nKBArticleManagerDictionary: Contoso; Fabrikam\n---\n\nText\n"
+            "---\ntitle: Page\nMarimbaMarkdownDictionary: Contoso; Fabrikam\n---\n\nText\n"
         );
         assert_eq!(terms(&parse(&saved).properties), ["Contoso", "Fabrikam"]);
     }
@@ -364,9 +406,9 @@ mod tests {
     fn a_page_without_properties_gets_them() {
         let mut page = parse("Text\n");
         add(&mut page.properties, "Contoso");
-        assert_eq!(serialize(&page), "---\nKBArticleManagerDictionary: Contoso\n---\n\nText\n");
+        assert_eq!(serialize(&page), "---\nMarimbaMarkdownDictionary: Contoso\n---\n\nText\n");
         let source = add_to_source("Text\n", ["Contoso"]);
-        assert_eq!(source, "---\nKBArticleManagerDictionary: Contoso\n---\n\nText\n");
+        assert_eq!(source, "---\nMarimbaMarkdownDictionary: Contoso\n---\n\nText\n");
     }
 
     #[test]
@@ -384,15 +426,15 @@ mod tests {
 
     #[test]
     fn the_markdown_changes_only_in_its_dictionary() {
-        let source = "---\ntags:\n  - a\nkbarticlemanagerdictionary: Contoso\nlast: 1\n---\n\n# A\n\n---\n";
+        let source = "---\ntags:\n  - a\nmarimbamarkdowndictionary: Contoso\nlast: 1\n---\n\n# A\n\n---\n";
         assert_eq!(
             add_to_source(source, ["Contoso", "Fabrikam"]),
-            "---\ntags:\n  - a\nKBArticleManagerDictionary: Contoso; Fabrikam\nlast: 1\n---\n\n# A\n\n---\n"
+            "---\ntags:\n  - a\nMarimbaMarkdownDictionary: Contoso; Fabrikam\nlast: 1\n---\n\n# A\n\n---\n"
         );
         assert_eq!(add_to_source(source, ["Contoso"]), source);
         assert_eq!(
             add_to_source("---\n---\nText", ["Contoso"]),
-            "---\nKBArticleManagerDictionary: Contoso\n---\nText"
+            "---\nMarimbaMarkdownDictionary: Contoso\n---\nText"
         );
     }
 
@@ -400,53 +442,86 @@ mod tests {
     fn an_edited_dictionary_replaces_the_one_before() {
         let words = typed("Contoso\r Fabrikam ; intranet\n\nContoso");
         assert_eq!(words, ["Contoso", "Fabrikam", "intranet"]);
-        let mut page = parse("---\nkbarticlemanagerdictionary: a\ntitle: Page\nKBArticleManagerDictionary: b\n---\n\nText\n");
+        let mut page = parse("---\nmarimbamarkdowndictionary: a\ntitle: Page\nMarimbaMarkdownDictionary: b\n---\n\nText\n");
         set(&mut page.properties, &words);
         assert_eq!(
             serialize(&page),
-            "---\nkbarticlemanagerdictionary: Contoso; Fabrikam; intranet\ntitle: Page\n---\n\nText\n"
+            "---\nmarimbamarkdowndictionary: Contoso; Fabrikam; intranet\ntitle: Page\n---\n\nText\n"
         );
         set(&mut page.properties, &[]);
         assert_eq!(serialize(&page), "---\ntitle: Page\n---\n\nText\n");
         assert_eq!(
-            set_in_source("---\nKBArticleManagerDictionary: a\ntitle: Page\n---\n\nText\n", &[]),
+            set_in_source("---\nMarimbaMarkdownDictionary: a\ntitle: Page\n---\n\nText\n", &[]),
             "---\ntitle: Page\n---\n\nText\n"
         );
-        assert_eq!(set_in_source("---\nKBArticleManagerDictionary: a\n---\n\nText\n", &[]), "Text\n");
+        assert_eq!(set_in_source("---\nMarimbaMarkdownDictionary: a\n---\n\nText\n", &[]), "Text\n");
         assert_eq!(set_in_source("Text\n", &[]), "Text\n");
         assert_eq!(set_in_source("---\n---\nText", &[]), "---\n---\nText");
-        let mut only = parse("---\nKBArticleManagerDictionary: a\n---\n\nText\n");
+        let mut only = parse("---\nMarimbaMarkdownDictionary: a\n---\n\nText\n");
         set(&mut only.properties, &[]);
         assert_eq!(only.properties, Properties::None);
     }
 
     #[test]
+    fn the_old_name_is_read_and_replaced() {
+        let mut page = parse("---\nKBArticleManagerDictionary: Contoso\ntitle: Page\n---\n\nText\n");
+        assert_eq!(terms(&page.properties), ["Contoso"]);
+        add(&mut page.properties, "Fabrikam");
+        assert_eq!(
+            serialize(&page),
+            "---\nMarimbaMarkdownDictionary: Contoso; Fabrikam\ntitle: Page\n---\n\nText\n"
+        );
+        let raw = Properties::Raw("tags:\n  - a\nkbarticlemanagerdictionary: Contoso".into());
+        assert_eq!(terms(&raw), ["Contoso"]);
+        assert_eq!(without("tags:\n  - a\nKBArticleManagerDictionary: Contoso"), "tags:\n  - a");
+        assert_eq!(
+            source_terms("---\nKBArticleManagerDictionary: Contoso\n---\nText"),
+            ["Contoso"]
+        );
+    }
+
+    #[test]
+    fn old_names_are_renamed_in_the_front_matter_only() {
+        let renames = [(OLD_KEY, KEY)];
+        let source = "---\ntags:\n  - a\nkbarticlemanagerdictionary: Contoso # mine\n---\n\
+                      \nKBArticleManagerDictionary: in the text\n";
+        assert_eq!(
+            renamed_old_keys(source, &renames),
+            "---\ntags:\n  - a\nMarimbaMarkdownDictionary: Contoso # mine\n---\n\
+             \nKBArticleManagerDictionary: in the text\n"
+        );
+        let untouched = "---\ntitle: Page\n---\nText";
+        assert_eq!(renamed_old_keys(untouched, &renames), untouched);
+        assert_eq!(renamed_old_keys("Text", &renames), "Text");
+    }
+
+    #[test]
     fn complex_yaml_keeps_everything_else() {
-        let yaml = "tags:\n  - a\nKBArticleManagerDictionary:\n  - Contoso\n  - Fabrikam\nlast: 1";
+        let yaml = "tags:\n  - a\nMarimbaMarkdownDictionary:\n  - Contoso\n  - Fabrikam\nlast: 1";
         let mut properties = Properties::Raw(yaml.into());
         assert_eq!(terms(&properties), ["Contoso", "Fabrikam"]);
         add(&mut properties, "intranet");
         assert_eq!(
             properties,
-            Properties::Raw("tags:\n  - a\nKBArticleManagerDictionary: Contoso; Fabrikam; intranet\nlast: 1".into())
+            Properties::Raw("tags:\n  - a\nMarimbaMarkdownDictionary: Contoso; Fabrikam; intranet\nlast: 1".into())
         );
     }
 
     #[test]
     fn a_hidden_dictionary_survives_edits_to_the_rest() {
-        let yaml = "tags:\n  - a\nKBArticleManagerDictionary: Contoso\nlast: 1";
+        let yaml = "tags:\n  - a\nMarimbaMarkdownDictionary: Contoso\nlast: 1";
         let shown = without(yaml);
         assert_eq!(shown, "tags:\n  - a\nlast: 1");
         assert_eq!(put_back(&shown, yaml), yaml);
-        assert_eq!(put_back("", yaml), "KBArticleManagerDictionary: Contoso");
+        assert_eq!(put_back("", yaml), "MarimbaMarkdownDictionary: Contoso");
         assert_eq!(
             put_back("tags:\n  - a\n  - b\nlast: 2", yaml),
-            "tags:\n  - a\n  - b\nKBArticleManagerDictionary: Contoso\nlast: 2"
+            "tags:\n  - a\n  - b\nMarimbaMarkdownDictionary: Contoso\nlast: 2"
         );
         // As a text box has it.
         assert_eq!(
             put_back("tags:\r  - b\rlast: 2", yaml),
-            "tags:\r  - b\rKBArticleManagerDictionary: Contoso\rlast: 2"
+            "tags:\r  - b\rMarimbaMarkdownDictionary: Contoso\rlast: 2"
         );
     }
 }

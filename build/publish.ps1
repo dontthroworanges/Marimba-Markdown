@@ -5,15 +5,15 @@
 .DESCRIPTION
     Produces:
 
-        publish\win-x64\SharePointKBArticleManager\
-            SharePointArticleManager.exe     the launcher (launcher\): run this
+        publish\win-x64\MarimbaMarkdown\
+            MarimbaMarkdown.exe          the launcher (launcher\): run this
             LICENSE, README.md
-            app\                             the app, with the Windows App SDK runtime beside it
-                SharePointArticleManager.exe
+            app\                         the app, with the Windows App SDK runtime beside it
+                MarimbaMarkdown.exe
 
-    and, with -Zip, publish\SharePointKBArticleManager-<version>-win-x64.zip holding that folder.
+    and, with -Zip, publish\MarimbaMarkdown-<version>-win-x64.zip holding that folder.
     The .zip is what a GitHub release carries and what the app's update check downloads: keep its
-    name (the check takes the asset whose name starts with SharePointKBArticleManager and ends in
+    name (the check takes the asset whose name starts with MarimbaMarkdown and ends in
     -win-x64.zip).
 
 .EXAMPLE
@@ -21,14 +21,14 @@
 #>
 [CmdletBinding()]
 param(
-    # Also write publish\SharePointKBArticleManager-<version>-win-x64.zip.
+    # Also write publish\MarimbaMarkdown-<version>-win-x64.zip.
     [switch] $Zip
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$name = 'SharePointKBArticleManager'
-$exe = 'SharePointArticleManager.exe'
+$name = 'MarimbaMarkdown'
+$exe = 'MarimbaMarkdown.exe'
 $publish = Join-Path $root 'publish'
 $folder = Join-Path $publish "win-x64\$name"
 
@@ -64,7 +64,7 @@ try {
     } | Copy-Item -Destination $app -Recurse
 
     Write-Host "Copying the launcher to $folder"
-    Copy-Item (Join-Path $release 'ArticleManagerLauncher.exe') (Join-Path $folder $exe)
+    Copy-Item (Join-Path $release 'MarimbaMarkdownLauncher.exe') (Join-Path $folder $exe)
     Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'README.md') $folder
 
     if ($Zip) {

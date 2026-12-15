@@ -19,17 +19,17 @@ $assets = Join-Path $repo 'assets'
 #   Gap     the gap cut round the badge in the sections.
 $levels = [ordered]@{
   'main' = @{
-    App = 'article-manager.svg'; Out = 'markdown-file.svg'
+    App = 'marimba-markdown.svg'; Out = 'markdown-file.svg'
     Page = 'M62 16H172C194 16 215 37 215 59V216C215 229 208 238 194 238H62C48 238 41 229 41 216V38C41 25 48 16 62 16Z'
     Border = 5; Art = 'translate(64 64) scale(.5)'; Badge = @(10, 142, 104); Gap = 8
   }
   '32' = @{
-    App = 'article-manager-32.svg'; Out = 'markdown-file-32.svg'
+    App = 'marimba-markdown-32.svg'; Out = 'markdown-file-32.svg'
     Page = 'M44 8H180C204 8 224 28 224 52V236C224 243 219 248 212 248H44C37 248 32 243 32 236V20C32 13 37 8 44 8Z'
     Border = 8; Art = 'translate(64 60) scale(.5)'; Badge = @(0, 152, 104); Gap = 8
   }
   '16' = @{
-    App = 'article-manager-16.svg'; Out = 'markdown-file-16.svg'
+    App = 'marimba-markdown-16.svg'; Out = 'markdown-file-16.svg'
     Page = 'M40 0H192C210 0 224 14 224 32V248C224 252 220 256 216 256H40C36 256 32 252 32 248V8C32 4 36 0 40 0Z'
     Border = 16; Art = 'translate(64 60) scale(.5)'; Badge = @(0, 144, 112); Gap = 16
   }

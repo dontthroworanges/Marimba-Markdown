@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-//! Starts app\SharePointArticleManager.exe from the folder this exe is in, and installs updates
+//! Starts app\MarimbaMarkdown.exe from the folder this exe is in, and installs updates
 //! (see the app's `src/update.rs`). A port of SharePoint Term Store Manager's launcher.
 //!
 //! Normal start: passes its command line on to the app and exits.
@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const APP_FOLDER: &str = "app";
-const EXE_NAME: &str = "SharePointArticleManager.exe";
-const TITLE: &str = "SharePoint Article Manager";
+const EXE_NAME: &str = "MarimbaMarkdown.exe";
+const TITLE: &str = "Marimba Markdown";
 /// The user said no to Windows' administrator prompt.
 const ERROR_CANCELLED: i32 = 1223;
 

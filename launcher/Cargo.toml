@@ -1,12 +1,12 @@
 # The small exe at the top of a release folder:
 #
-#   SharePointKBArticleManager\
-#     SharePointArticleManager.exe   <- this launcher (built as ArticleManagerLauncher.exe and
-#                                       renamed by build/publish.ps1)
-#     app\                           <- the app, with the Windows App SDK runtime beside it
-#       SharePointArticleManager.exe
+#   MarimbaMarkdown\
+#     MarimbaMarkdown.exe        <- this launcher (built as MarimbaMarkdownLauncher.exe and
+#                                   renamed by build/publish.ps1)
+#     app\                       <- the app, with the Windows App SDK runtime beside it
+#       MarimbaMarkdown.exe
 #
-# It starts app\SharePointArticleManager.exe, and installs updates, which a running app cannot do
+# It starts app\MarimbaMarkdown.exe, and installs updates, which a running app cannot do
 # to its own files. It needs nothing but Windows.
 [package]
 name = "kb-launcher"
@@ -14,11 +14,11 @@ version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
-description = "Starts SharePoint Article Manager and installs its updates"
+description = "Starts Marimba Markdown and installs its updates"
 
 [[bin]]
-# Not SharePointArticleManager: two exes of that name would collide in target\.
-name = "ArticleManagerLauncher"
+# Not MarimbaMarkdown: two exes of that name would collide in target\.
+name = "MarimbaMarkdownLauncher"
 path = "src/main.rs"
 
 [build-dependencies]

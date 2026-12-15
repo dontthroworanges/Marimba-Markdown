@@ -115,9 +115,9 @@ impl Editor {
                      instance of it is ignored.",
                 ),
                 description(
-                    "The dictionary is unique to SharePoint Article Manager; other apps do \
+                    "The dictionary is unique to Marimba Markdown; other apps do \
                      not use it to check spelling. The ignored words are stored in the document \
-                     itself, in a custom property named \"KBArticleManagerDictionary\", \
+                     itself, in a custom property named \"MarimbaMarkdownDictionary\", \
                      separated by semicolons. They stay with the document and do not affect others.",
                 ),
                 caption(&count),
@@ -150,7 +150,7 @@ impl Editor {
         let note: View = if source {
             description(
                 "In the Markdown view, set the theme in the front matter, as \
-                 KBArticleManagerTheme: followed by the theme's name. Switch back to Visual to \
+                 MarimbaMarkdownTheme: followed by the theme's name. Switch back to Visual to \
                  choose it here.",
             )
         } else if missing {
@@ -171,7 +171,7 @@ impl Editor {
                 ),
                 description(
                     "The theme's name is stored in the document itself, in a custom property \
-                     named \"KBArticleManagerTheme\". The theme's fonts and colors are not; \
+                     named \"MarimbaMarkdownTheme\". The theme's fonts and colors are not; \
                      share the theme from the Theme Manager for others to see it.",
                 ),
                 StackPanel::new().spacing(4.0).children((

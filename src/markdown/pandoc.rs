@@ -113,8 +113,8 @@ pub fn to_pandoc(
 /// The document's properties. Pandoc keeps those it does not know as custom properties.
 fn metadata(properties: &Properties, has_title: bool) -> Value {
     /// What Pandoc would print on the page or take as a setting, and the app's own properties:
-    /// the dictionary (also as it was named before) and the theme.
-    const NOT_PROPERTIES: [&str; 21] = [
+    /// the dictionary and the theme (also as they were named before).
+    const NOT_PROPERTIES: [&str; 23] = [
         "abstract",
         "abstract-title",
         "author",
@@ -132,6 +132,8 @@ fn metadata(properties: &Properties, has_title: bool) -> Value {
         "link-citations",
         "lof",
         "lot",
+        "marimbamarkdowndictionary",
+        "marimbamarkdowntheme",
         "nocite",
         "references",
         "subtitle",
@@ -682,12 +684,12 @@ mod tests {
         let meta = |source: &str| {
             to_pandoc(source, ExportFormat::Word, &HashMap::new())["meta"].take()
         };
-        let front = "---\ntitle: 'It''s'\nowner: IT\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: Blue\n---\n\n";
+        let front = "---\ntitle: 'It''s'\nowner: IT\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: Blue\n---\n\n";
         let untitled = meta(&format!("{front}Text"));
         assert_eq!(untitled["title"]["c"], "It's");
         assert_eq!(untitled["owner"]["c"], "IT");
-        assert!(untitled.get("KBArticleManagerDictionary").is_none());
-        assert!(untitled.get("KBArticleManagerTheme").is_none());
+        assert!(untitled.get("MarimbaMarkdownDictionary").is_none());
+        assert!(untitled.get("MarimbaMarkdownTheme").is_none());
         assert!(meta(&format!("{front}# Page")).get("title").is_none());
     }
 }

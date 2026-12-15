@@ -604,7 +604,7 @@ impl Folder {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |time| time.as_nanos());
         let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let name = format!("article-manager-{}-{time}-{count}", std::process::id());
+        let name = format!("marimba-markdown-{}-{time}-{count}", std::process::id());
         let path = std::env::temp_dir().join(name);
         // Fails if there is one already.
         std::fs::create_dir(&path)?;

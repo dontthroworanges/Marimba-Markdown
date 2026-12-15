@@ -1,5 +1,5 @@
 //! The files opened or saved lately, newest first, for File › Open recent. Kept one path to a
-//! line in `%APPDATA%\SharePoint Article Manager\recent.txt`, apart from the settings: each
+//! line in `%APPDATA%\Marimba Markdown\recent.txt`, apart from the settings: each
 //! window is its own process, so the list is read again before every change.
 
 use std::path::{Path, PathBuf};

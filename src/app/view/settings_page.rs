@@ -105,10 +105,10 @@ impl Editor {
                 card(
                     "Default app for Markdown files",
                     if self.is_default_app {
-                        "Markdown files (.md and .markdown) open in SharePoint Article Manager. \
+                        "Markdown files (.md and .markdown) open in Marimba Markdown. \
                          You can change this in Windows Settings."
                     } else {
-                        "Opens Markdown files (.md and .markdown) in SharePoint Article Manager \
+                        "Opens Markdown files (.md and .markdown) in Marimba Markdown \
                          from File Explorer. Windows asks you to confirm: on the page that opens, \
                          choose this app for each file type."
                     },

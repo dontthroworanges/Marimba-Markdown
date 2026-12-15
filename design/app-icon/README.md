@@ -40,9 +40,9 @@ Orange-red sits in PowerPoint's colour family, blue near Word and Outlook, and g
 
 ## Which file feeds which size
 
-- `article-manager-16.svg`: the 16 and 20px `.ico` entries and the 48px title bar PNG.
-- `article-manager-32.svg`: the 24, 30, 32 and 36px `.ico` entries.
-- `article-manager.svg`: the 40px and larger `.ico` entries, the 192px About PNG and the 256px PNG.
+- `marimba-markdown-16.svg`: the 16 and 20px `.ico` entries and the 48px title bar PNG.
+- `marimba-markdown-32.svg`: the 24, 30, 32 and 36px `.ico` entries.
+- `marimba-markdown.svg`: the 40px and larger `.ico` entries, the 192px About PNG and the 256px PNG.
 
 ## Markdown file icon
 

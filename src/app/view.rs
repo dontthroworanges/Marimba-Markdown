@@ -595,7 +595,7 @@ impl Editor {
                         .text(
                             "A word in small letters is also ignored with capitals. The \
                              dictionary is saved with the document, in its \
-                             KBArticleManagerDictionary property.",
+                             MarimbaMarkdownDictionary property.",
                         )
                         .foreground(MUTED)
                         .font_size(12.0)
@@ -684,10 +684,10 @@ impl Editor {
                 let what = match name {
                     Some(name) => format!(
                         "Applying the theme {name} saves this document straight away, with the \
-                         theme's name in its KBArticleManagerTheme property."
+                         theme's name in its MarimbaMarkdownTheme property."
                     ),
                     None => "Removing the theme saves this document straight away, without its \
-                             KBArticleManagerTheme property."
+                             MarimbaMarkdownTheme property."
                         .to_string(),
                 };
                 let where_to = if self.path.is_none() {

@@ -3,10 +3,10 @@
 //! A release is a folder, zipped:
 //!
 //! ```text
-//! SharePointKBArticleManager\
-//!     SharePointArticleManager.exe    the launcher (launcher/): run this
+//! MarimbaMarkdown\
+//!     MarimbaMarkdown.exe    the launcher (launcher/): run this
 //!     app\                            the app, with the Windows App SDK runtime beside it
-//!         SharePointArticleManager.exe
+//!         MarimbaMarkdown.exe
 //! ```
 //!
 //! `check_and_download` asks GitHub for the latest release (by its tag, such as "v0.8.0"). When it
@@ -22,8 +22,9 @@ use std::time::Duration;
 
 use crate::download::{self, Failure, Request};
 
-/// The repository's name: release .zips are named for it, and requests say they come from it.
-const REPO: &str = "SharePointKBArticleManager";
+/// The app's name as release .zips have it; requests say they come from it. (Releases before
+/// 0.8.1 were named SharePointKBArticleManager, for the repository.)
+const REPO: &str = "MarimbaMarkdown";
 const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/dontthroworanges/SharePointKBArticleManager/releases/latest";
 /// The releases on GitHub, for a copy that cannot update itself.
@@ -32,7 +33,7 @@ pub const RELEASES_URL: &str = "https://github.com/dontthroworanges/SharePointKB
 /// The app's own folder in a release folder; the launcher has the same name for it.
 const APP_FOLDER: &str = "app";
 /// The app's exe, and the launcher's: they have the same name.
-const EXE_NAME: &str = "SharePointArticleManager.exe";
+const EXE_NAME: &str = "MarimbaMarkdown.exe";
 /// Written in a download's folder once it is unpacked and checked, so a download that stopped
 /// part way is never installed.
 const COMPLETE: &str = "complete";
@@ -676,7 +677,7 @@ mod tests {
             "html_url": "https://github.com/o/r/releases/tag/v0.8.0",
             "body": "  ",
             "assets": [
-                { "name": "SharePointKBArticleManager-0.8.0-win-x64.zip",
+                { "name": "MarimbaMarkdown-0.8.0-win-x64.zip",
                   "browser_download_url": "https://example.com/x.zip",
                   "digest": "sha256:ab" },
                 { "name": "no address" }
@@ -697,19 +698,19 @@ mod tests {
             digest: None,
         };
         let assets = [
-            asset("SharePointKBArticleManager-0.8.0-win-arm64.zip"),
-            asset("SharePointKBArticleManager-0.8.0-win-x64.zip"),
+            asset("MarimbaMarkdown-0.8.0-win-arm64.zip"),
+            asset("MarimbaMarkdown-0.8.0-win-x64.zip"),
             asset("Source code.zip"),
         ];
         assert_eq!(
             pick_asset(&assets).map(|a| a.name.as_str()),
-            Some("SharePointKBArticleManager-0.8.0-win-x64.zip")
+            Some("MarimbaMarkdown-0.8.0-win-x64.zip")
         );
         // An older release's only .zip, named without an architecture we know, is still taken.
-        let one = [asset("SharePointKBArticleManager-0.8.0.zip"), asset("notes.txt")];
+        let one = [asset("MarimbaMarkdown-0.8.0.zip"), asset("notes.txt")];
         assert_eq!(
             pick_asset(&one).map(|a| a.name.as_str()),
-            Some("SharePointKBArticleManager-0.8.0.zip")
+            Some("MarimbaMarkdown-0.8.0.zip")
         );
         assert_eq!(pick_asset(&[asset("Other-win-x64.zip")]), None);
     }
@@ -727,10 +728,10 @@ mod tests {
         make(&top);
         assert_eq!(release_root(&top), Some(top.clone()));
         let nested = base.join("nested");
-        make(&nested.join("SharePointKBArticleManager"));
+        make(&nested.join("MarimbaMarkdown"));
         assert_eq!(
             release_root(&nested),
-            Some(nested.join("SharePointKBArticleManager"))
+            Some(nested.join("MarimbaMarkdown"))
         );
         let empty = base.join("empty");
         std::fs::create_dir_all(empty.join("one")).unwrap();

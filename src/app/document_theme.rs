@@ -1,8 +1,8 @@
 //! The document's own text theme: the name of the theme to use for it, kept with the document
-//! in the `KBArticleManagerTheme` property of its front matter:
+//! in the `MarimbaMarkdownTheme` property of its front matter:
 //!
 //! ```yaml
-//! KBArticleManagerTheme: Contoso
+//! MarimbaMarkdownTheme: Contoso
 //! ```
 //!
 //! When the document is opened, and the user has a theme of that name, the editor uses it.
@@ -11,10 +11,25 @@ use super::dictionary::{lines, locate_key, read_scalar, separator, write_scalar}
 use crate::markdown::{Properties, Property};
 
 /// The property's name. Any case is read.
-pub const KEY: &str = "KBArticleManagerTheme";
+pub const KEY: &str = "MarimbaMarkdownTheme";
+/// Its name when the app was called SharePoint Article Manager: still read, and renamed to
+/// [`KEY`] when the document is opened (see [`renamed_old_keys`]).
+pub const OLD_KEY: &str = "KBArticleManagerTheme";
 
 pub fn is_key(key: &str) -> bool {
-    key.trim().eq_ignore_ascii_case(KEY)
+    let key = key.trim();
+    key.eq_ignore_ascii_case(KEY) || key.eq_ignore_ascii_case(OLD_KEY)
+}
+
+/// A page's Markdown, as it is opened, with the dictionary and the theme under the names they
+/// had when the app was called SharePoint Article Manager renamed: they are saved with the
+/// new names.
+pub fn renamed_old_keys(markdown: &str) -> String {
+    use super::dictionary;
+    dictionary::renamed_old_keys(
+        markdown,
+        &[(dictionary::OLD_KEY, dictionary::KEY), (OLD_KEY, KEY)],
+    )
 }
 
 /// The name of the document's theme, if it has one.
@@ -54,6 +69,9 @@ pub fn set(properties: &mut Properties, name: Option<&str>) {
             let first = entries.iter().position(|entry| is_key(&entry.key));
             match (first, name) {
                 (Some(first), Some(name)) => {
+                    if entries[first].key.trim().eq_ignore_ascii_case(OLD_KEY) {
+                        entries[first].key = KEY.into();
+                    }
                     entries[first].value = write_scalar(name);
                     // Only the one, should there be several.
                     let mut index = 0;
@@ -139,7 +157,7 @@ mod tests {
         let saved = serialize(&page);
         assert_eq!(
             saved,
-            "---\ntitle: Page\nKBArticleManagerTheme: Contoso Blue\n---\n\nText\n"
+            "---\ntitle: Page\nMarimbaMarkdownTheme: Contoso Blue\n---\n\nText\n"
         );
         assert_eq!(name(&parse(&saved).properties).as_deref(), Some("Contoso Blue"));
         set(&mut page.properties, None);
@@ -157,27 +175,45 @@ mod tests {
 
     #[test]
     fn complex_yaml_keeps_everything_else() {
-        let yaml = "tags:\n  - a\nkbarticlemanagertheme: 'Old'\nlast: 1";
+        let yaml = "tags:\n  - a\nmarimbamarkdowntheme: 'Old'\nlast: 1";
         let mut properties = Properties::Raw(yaml.into());
         assert_eq!(name(&properties).as_deref(), Some("Old"));
         set(&mut properties, Some("New"));
         assert_eq!(
             properties,
-            Properties::Raw("tags:\n  - a\nKBArticleManagerTheme: New\nlast: 1".into())
+            Properties::Raw("tags:\n  - a\nMarimbaMarkdownTheme: New\nlast: 1".into())
         );
         set(&mut properties, None);
         assert_eq!(properties, Properties::Raw("tags:\n  - a\nlast: 1".into()));
     }
 
     #[test]
+    fn the_old_names_are_read_and_renamed() {
+        let mut page = parse("---\nKBArticleManagerTheme: Blue\n---\n\nText\n");
+        assert_eq!(name(&page.properties).as_deref(), Some("Blue"));
+        set(&mut page.properties, Some("Green"));
+        assert_eq!(serialize(&page), "---\nMarimbaMarkdownTheme: Green\n---\n\nText\n");
+        assert_eq!(
+            shown("title: A\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: Blue"),
+            "title: A"
+        );
+        assert_eq!(
+            renamed_old_keys(
+                "---\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: 'Blue'\n---\nText"
+            ),
+            "---\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: 'Blue'\n---\nText"
+        );
+    }
+
+    #[test]
     fn hidden_properties_survive_edits_to_the_rest() {
-        let yaml = "tags:\n  - a\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: Blue\nlast: 1";
+        let yaml = "tags:\n  - a\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: Blue\nlast: 1";
         let edited = shown(yaml);
         assert_eq!(edited, "tags:\n  - a\nlast: 1");
         assert_eq!(restore(&edited, yaml), yaml);
         assert_eq!(
             restore("tags:\n  - a\nlast: 2", yaml),
-            "tags:\n  - a\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: Blue\nlast: 2"
+            "tags:\n  - a\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: Blue\nlast: 2"
         );
     }
 }

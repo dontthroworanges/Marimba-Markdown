@@ -12,7 +12,7 @@ $work   = Join-Path ([IO.Path]::GetTempPath()) "app-icon-build-$PID"
 New-Item -ItemType Directory -Force $work | Out-Null
 try {
   # 1. Recolour the purple sources into the three SVGs the app uses.
-  $svgs = @{ 'main' = 'article-manager.svg'; '32' = 'article-manager-32.svg'; '16' = 'article-manager-16.svg' }
+  $svgs = @{ 'main' = 'marimba-markdown.svg'; '32' = 'marimba-markdown-32.svg'; '16' = 'marimba-markdown-16.svg' }
   $src  = @{ 'main' = 'purple-256.svg';      '32' = 'purple-32.svg';          '16' = 'purple-16.svg' }
   foreach ($k in $svgs.Keys) {
     & (Join-Path $tools 'recolor.ps1') -In (Join-Path $design "sources\$($src[$k])") -Out (Join-Path $assets $svgs[$k]) -Base $Base -Glow $Glow -Chroma $Chroma
@@ -23,9 +23,9 @@ try {
     & (Join-Path $tools 'render.ps1') -Svg (Join-Path $assets $svgs[$k]) -SizeList $sizes -OutDir $work -Prefix $k
   }
   # 3. Title bar (48px from the 16px design), About (192px) and 256px PNGs, then the .ico.
-  Copy-Item (Join-Path $work '16-48.png')    (Join-Path $assets 'article-manager-titlebar.png') -Force
-  Copy-Item (Join-Path $work 'main-192.png') (Join-Path $assets 'article-manager-about.png') -Force
-  Copy-Item (Join-Path $work 'main-256.png') (Join-Path $assets 'article-manager-256.png') -Force
-  & (Join-Path $tools 'ico.ps1') -Dir $work -Out (Join-Path $assets 'article-manager.ico')
+  Copy-Item (Join-Path $work '16-48.png')    (Join-Path $assets 'marimba-markdown-titlebar.png') -Force
+  Copy-Item (Join-Path $work 'main-192.png') (Join-Path $assets 'marimba-markdown-about.png') -Force
+  Copy-Item (Join-Path $work 'main-256.png') (Join-Path $assets 'marimba-markdown-256.png') -Force
+  & (Join-Path $tools 'ico.ps1') -Dir $work -Out (Join-Path $assets 'marimba-markdown.ico')
   Write-Host "Icon files rebuilt in $assets. Run cargo build to embed the new .ico."
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }

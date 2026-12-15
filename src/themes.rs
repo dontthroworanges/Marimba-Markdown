@@ -3,7 +3,7 @@
 //! visual editor and every export; the Markdown that is saved is the same whatever the theme.
 //!
 //! The built-in SharePoint theme is the look of a SharePoint modern page, and cannot be changed.
-//! The user's own themes are kept in `%APPDATA%\SharePoint Article Manager\themes.json`, and each
+//! The user's own themes are kept in `%APPDATA%\Marimba Markdown\themes.json`, and each
 //! can be exported to, or imported from, a JSON file of its own (see `Theme::to_json`).
 
 use serde_json::{Map, Value, json};
@@ -12,7 +12,9 @@ use std::path::PathBuf;
 /// The name of the built-in theme.
 pub const SHAREPOINT: &str = "SharePoint";
 /// What a theme file says it is, so other JSON is not taken for one.
-pub const FORMAT: &str = "sharepoint-article-manager-theme";
+pub const FORMAT: &str = "marimba-markdown-theme";
+/// What theme files said when the app was called SharePoint Article Manager: still read.
+const OLD_FORMAT: &str = "sharepoint-article-manager-theme";
 /// The version of the theme file's layout.
 pub const VERSION: u64 = 1;
 
@@ -173,7 +175,7 @@ impl Theme {
     pub fn from_json(value: &Value) -> Result<Self, String> {
         let object = value.as_object().ok_or("It is not a theme file.")?;
         match object.get("format") {
-            Some(Value::String(format)) if format == FORMAT => {}
+            Some(Value::String(format)) if format == FORMAT || format == OLD_FORMAT => {}
             None => {}
             _ => return Err("It is not a theme file.".into()),
         }
@@ -607,6 +609,18 @@ mod tests {
         let theme = Theme::from_json(&value).unwrap();
         assert_eq!(theme.styles[0].weight, 700);
         assert!(!theme.to_json()["styles"].as_object().unwrap().contains_key("quote"));
+    }
+
+    #[test]
+    fn a_file_from_before_the_rename_is_read() {
+        let value = json!({
+            "format": "sharepoint-article-manager-theme",
+            "name": "Older",
+            "styles": { "heading1": { "weight": 700 } },
+        });
+        let theme = Theme::from_json(&value).unwrap();
+        assert_eq!(theme.styles[0].weight, 700);
+        assert_eq!(theme.to_json()["format"], FORMAT);
     }
 
     #[test]

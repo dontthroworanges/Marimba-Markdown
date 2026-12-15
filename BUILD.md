@@ -22,11 +22,11 @@ The page's files are in `web/`. A debug build serves them straight from there, s
 
 GitHub Actions (`.github/workflows/`) builds and tests every push to `main` and every pull request on Windows, and checks that `web/vendor/tiptap.js` matches its sources. To release: bump `version` in `Cargo.toml` (and `Cargo.lock`), commit, then tag and push, e.g. `git tag v0.5.0 && git push origin v0.5.0`. The release workflow checks the tag against `Cargo.toml`, runs the tests, and publishes a GitHub release with the zip that `build/publish.ps1 -Zip` makes (run it yourself to see it; it writes to `publish/`). A tag with `beta`, `rc` or `alpha` in it makes a pre-release.
 
-**Release layout.** The zip holds one folder, `SharePointKBArticleManager`. The launcher sits at its top: it is in `launcher/`, built as `ArticleManagerLauncher.exe` and renamed `SharePointArticleManager.exe`. The app and its runtime files are in `app\`. People run the top exe, which starts `app\SharePointArticleManager.exe` with the same arguments.
+**Release layout.** The zip holds one folder, `MarimbaMarkdown`. The launcher sits at its top: it is in `launcher/`, built as `MarimbaMarkdownLauncher.exe` and renamed `MarimbaMarkdown.exe`. The app and its runtime files are in `app\`. People run the top exe, which starts `app\MarimbaMarkdown.exe` with the same arguments.
 
 **Updates.** The app checks GitHub's latest release at startup and skips pre-releases. Turning off Settings › About › "Check for updates automatically" stops the startup check; the button on that page still checks (`src/update.rs`, `src/app/updates.rs`). When there is a newer release, the app:
 
-1. downloads its `SharePointKBArticleManager-<version>-win-x64.zip` to `%LOCALAPPDATA%\SharePoint Article Manager\Updates`;
+1. downloads its `MarimbaMarkdown-<version>-win-x64.zip` to `%LOCALAPPDATA%\Marimba Markdown\Updates`;
 2. checks it against the SHA-256 digest GitHub gives for it;
 3. unpacks it and offers to restart.
 
@@ -38,6 +38,8 @@ Restarting runs the new launcher with `--apply-update --target <install folder> 
 4. starts the new version.
 
 If the folder needs administrator rights, it asks for them. Only a copy running from this layout can update itself, so keep the asset's name and layout when changing the workflow.
+
+Releases up to 0.8.0 were named for the app's old name, SharePoint Article Manager (`SharePointKBArticleManager-<version>-win-x64.zip`, holding `SharePointArticleManager.exe`). Those copies look only for assets with that name and layout, so they do not find 0.8.1 and later: their users download Marimba Markdown once by hand, and it updates itself from then on.
 
 ## What it supports
 
@@ -67,9 +69,9 @@ Every element from Microsoft's [Create and edit a SharePoint Knowledge Base manu
 | Narrow windows | Ribbon commands (whole groups in the Classic ribbon) that do not fit move into a “More” (…) menu on every tab |
 | Light and dark themes, Mica | View › Theme: follow Windows, Light or Dark. The window uses the Mica backdrop; the page stays white in every theme (unless View › Switch Background is on). The title and tabs sit on Mica too, with no color of their own; the selected tab is underlined in the Windows accent color |
 | SharePoint look | The page uses SharePoint's modern-page type: Segoe UI, 14px body text, 28/24/20/18px semibold headings with a rule under Heading 1 and 2, #323130 text and #0078D4 links. This is the built-in SharePoint text theme (see Theme Manager) |
-| Theme Manager (text themes) | Settings › Theme Manager, or Home › Styles › Theme Manager: the font, color, weight (100–900) and size (8–96px) of Headings 1–6 and Paragraph, to match an organization's branding (quotes are not themed: they follow Paragraph, in SharePoint's muted grey). The built-in theme, shown as SharePoint (Default), can't be changed; New theme copies the theme in use, which can then be renamed, changed and deleted (after a confirmation). Home › Styles has a box to switch between themes quickly (in the "More" menu as Text theme when the window is narrow). Import… and Export… read and write a theme as JSON (`"format": "sharepoint-article-manager-theme"`; parts and values left out are SharePoint's). The theme in use styles the visual page, the Styles box, and Word, PDF and HTML exports; the saved Markdown is unchanged. In Word, a weight uses a face of its own where Windows has one (such as Segoe UI Semibold or Light), and bold otherwise. On the dark page (Switch Background) the theme's fonts and sizes stay but its colors give way to the dark page's. Themes are kept in `%APPDATA%SharePoint Article Manager	hemes.json`; a Paragraph font size chosen in an earlier version becomes a theme of its own |
+| Theme Manager (text themes) | Settings › Theme Manager, or Home › Styles › Theme Manager: the font, color, weight (100–900) and size (8–96px) of Headings 1–6 and Paragraph, to match an organization's branding (quotes are not themed: they follow Paragraph, in SharePoint's muted grey). The built-in theme, shown as SharePoint (Default), can't be changed; New theme copies the theme in use, which can then be renamed, changed and deleted (after a confirmation). Home › Styles has a box to switch between themes quickly (in the "More" menu as Text theme when the window is narrow). Import… and Export… read and write a theme as JSON (`"format": "marimba-markdown-theme"`; parts and values left out are SharePoint's). The theme in use styles the visual page, the Styles box, and Word, PDF and HTML exports; the saved Markdown is unchanged. In Word, a weight uses a face of its own where Windows has one (such as Segoe UI Semibold or Light), and bold otherwise. On the dark page (Switch Background) the theme's fonts and sizes stay but its colors give way to the dark page's. Themes are kept in `%APPDATA%\Marimba Markdown\themes.json`; a Paragraph font size chosen in an earlier version becomes a theme of its own |
 | Dark page | View › Switch Background, as in Word: the page goes dark. The saved file is unchanged |
-| Remembered between sessions | Window position and size (and whether it was maximized), theme, ribbon layout, Switch Background, the Document Editor's width and the choices in Settings (including Always show the Document Editor), in `%APPDATA%\SharePoint Article Manager\settings.txt` (settings saved under the app's old name, KB Page Editor, are picked up) |
+| Remembered between sessions | Window position and size (and whether it was maximized), theme, ribbon layout, Switch Background, the Document Editor's width and the choices in Settings (including Always show the Document Editor), in `%APPDATA%\Marimba Markdown\settings.txt` (settings saved under the app's earlier names are picked up: SharePoint Article Manager's folders in %APPDATA% and %LOCALAPPDATA% are moved to Marimba Markdown's at its first start, and KB Page Editor's settings are read) |
 | Title bar | The app's name and version at the left; the open document's name centered, followed by "(Unsaved)" when it has changes, or a yellow badge like a SharePoint column pill (Settings › Options › Unsaved badge). For two seconds after a save, a green "Saved" tag follows the name (less if the page is changed or another document is opened first). File › Save is greyed out while the file is up to date. File is a ribbon tab (New Document, Open, Rename, Save, Save As) like Home, Insert, Review, View and Properties. File › New Document (Ctrl+N) opens a new window and leaves the current document open. File › Rename renames the open file in its folder, in a dialog; without an extension the name keeps the file's own (.md) |
 | Right-click menu | The page's own menu: spelling suggestions, Cut, Copy, Paste and Select All, with a Styles submenu added (not in tables or code) that marks the style in use |
 | Help | Help › About: opens Settings › About (version, description and a link to the project on GitHub). Help › Microsoft Resources: opens Microsoft's guide to creating and editing knowledge base articles in the browser |
@@ -122,7 +124,7 @@ src/
 web/
   index.html, editor.css, editor.js   the page: Tiptap set up for the SharePoint dialect
   bundle-entry.js, package.json       what goes into vendor/tiptap.js (npm run build)
-assets/              the app icon (article-manager*),
+assets/              the app icon (marimba-markdown*),
                      as SVG, the exe/window .ico (embedded by build.rs) and PNGs for the title bar and About;
                      and the Fluent icon font for the ribbon and menus, FluentSystemIcons-Regular.ttf (MIT,
                      same license), copied beside the exe by build.rs

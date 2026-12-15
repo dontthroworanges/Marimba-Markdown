@@ -1,6 +1,6 @@
 //! What the app remembers between sessions: the window's place and size, and the choices made
 //! in the View tab. Kept as `key=value` lines in
-//! `%APPDATA%\SharePoint Article Manager\settings.txt`.
+//! `%APPDATA%\Marimba Markdown\settings.txt`.
 
 use std::path::PathBuf;
 

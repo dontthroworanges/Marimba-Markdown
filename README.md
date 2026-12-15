@@ -1,17 +1,17 @@
-# SharePoint Article Manager
+# Marimba Markdown
 
 > [!IMPORTANT]
 > **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
 
-SharePoint Article Manager is a "What You See is What You Get" (WYSIWYG) visual text editor for SharePoint specific Markdown files. The application offers a familiar, desktop based, Word-Like experience for creating and editing Markdown files specifically for the upcoming [SharePoint Knowledge Base](https://support.microsoft.com/en-us/sharepoint/knowledge-base/get-started-with-sharepoint-knowledge-base) document library feature. It is targeted at non-technical users such as content managers, human resources, marketing, business administration, etc. It does not require you to know or learn Markdown to write your KB articles. Just write documents how you are used to!
+Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text editor for SharePoint specific Markdown files. The application offers a familiar, desktop based, Word-Like experience for creating and editing Markdown files specifically for the upcoming [SharePoint Knowledge Base](https://support.microsoft.com/en-us/sharepoint/knowledge-base/get-started-with-sharepoint-knowledge-base) document library feature. It is targeted at non-technical users such as content managers, human resources, marketing, business administration, etc. It does not require you to know or learn Markdown to write your KB articles. Just write documents how you are used to!
 
 ## Screenshot
 
-![Image of Main Application Window](/assets/ArticleManagerScreenshot.png)
+![Image of Main Application Window](/assets/MarimbaMarkdownScreenshot.png)
 
 ## Install
 
-Download `SharePointKBArticleManager-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/SharePointKBArticleManager/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `SharePointArticleManager.exe` at the top of the `SharePointKBArticleManager` folder. No installer is needed.
+Download `MarimbaMarkdown-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/SharePointKBArticleManager/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `MarimbaMarkdown.exe` at the top of the `MarimbaMarkdown` folder. No installer is needed.
 
 The app checks for updates when it starts. When a new version is ready, click "Restart and update" to install it, or install it later from Settings › About. You can turn off the automatic check on that page.
 
@@ -25,7 +25,7 @@ The app checks for updates when it starts. When a new version is ready, click "R
 - Exported PDF documents are WCAG and PDF/UA compliant.
 - Import a Microsoft Word document (.docx) as a new page (File tab), also with Pandoc. Its pictures are saved to a folder beside it, ready to upload to SharePoint, and anything a page cannot hold (merged table cells, footnotes, underlining) is converted and listed after the import
 - Theme Manager (Settings): text themes for your organization's branding, with the font, color, weight and size of Headings 1–6 and Paragraph, applied to the visual editor and to exports. SharePoint's look is the built-in theme, and themes can be shared as JSON files
-- Windows native spell check in the Visual and Markdown editors, with ignored words kept in each document's own `KBArticleManagerDictionary` property
+- Windows native spell check in the Visual and Markdown editors, with ignored words kept in each document's own `MarimbaMarkdownDictionary` property
 - Document properties (YAML front matter), dictionary and file properties on one page
 - Share, Copy Link and Manage Access (the Share button, right of Settings), and View Online and Version History (File tab), for files in a folder OneDrive syncs from OneDrive or SharePoint. These open OneDrive's own dialogs, so the app needs no sign-in. Unsaved changes are saved first
 - Can be set as the default app for Markdown files (Settings)
