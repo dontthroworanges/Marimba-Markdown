@@ -65,7 +65,7 @@ Windows.Foundation.Point
 Microsoft.UI.Xaml.Controls.AppBarSeparator::{}
 Microsoft.UI.Xaml.XamlRoot::{}
 Microsoft.UI.Xaml.IXamlRoot2::{ContentIslandEnvironment}
-Microsoft.UI.Xaml.IFrameworkElement::{RequestedTheme, SizeChanged, ActualHeight}
+Microsoft.UI.Xaml.IFrameworkElement::{RequestedTheme, SizeChanged, ActualHeight, MaxWidth}
 Microsoft.UI.Xaml.SizeChangedEventHandler
 Microsoft.UI.Xaml.SizeChangedEventArgs::{}
 Microsoft.UI.Xaml.ElementTheme

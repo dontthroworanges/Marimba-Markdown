@@ -1,0 +1,76 @@
+/* Diagram Lab's page: a toolbar over the diagram form (form.css). Light or dark as Windows is. */
+:root {
+  color-scheme: light dark;
+  --back: #f3f3f3;
+  --pane: #ffffff;
+  --border: #d1d1d1;
+  --text: #242424;
+  --muted: #616161;
+  --focus: #0f6cbd;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #202020;
+    --pane: #2b2b2b;
+    --border: #454545;
+    --text: #f3f3f3;
+    --muted: #c8c8c8;
+    --focus: #479ef5;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--back);
+  color: var(--text);
+}
+
+body {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar button {
+  font: inherit;
+  color: inherit;
+  background: var(--pane);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 12px;
+}
+.toolbar button:hover { border-color: var(--muted); }
+.toolbar button:disabled { opacity: 0.5; }
+.toolbar :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--pane);
+}
+
+.separator {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+  margin: 0 4px;
+}
+
+.file-name {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.lab {
+  flex: 1;
+  min-height: 0;
+}

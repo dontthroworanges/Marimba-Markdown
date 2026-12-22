@@ -36,6 +36,7 @@ impl Editor {
                 SettingsCategory::Options => icons::OPTIONS,
                 SettingsCategory::Properties => icons::PROPERTIES,
                 SettingsCategory::Themes => icons::THEMES,
+                SettingsCategory::Templates => icons::TEMPLATES,
                 SettingsCategory::About => icons::INFO,
             };
             // Room for the line between the document's category and the app's.
@@ -60,6 +61,7 @@ impl Editor {
             SettingsCategory::Options => self.options_page(context),
             SettingsCategory::Properties => self.properties_page(context),
             SettingsCategory::Themes => self.themes_page(context),
+            SettingsCategory::Templates => self.templates_page(context),
             SettingsCategory::About => self.about_page(context),
         };
         let categories = NavigationView::new()
@@ -501,6 +503,184 @@ impl Editor {
                 row("Color", color),
                 row("", reset),
             ))
+    }
+}
+
+impl Editor {
+    /// Settings › Property Templates: the template shown, the templates to choose from and what
+    /// can be done with them, then the template's properties, as YAML.
+    fn templates_page(&self, context: &mut ViewContext<Self>) -> View {
+        let library = &self.property_templates;
+        let active = library.active();
+        let has_one = active.is_some();
+        let button = |label: &str, message: Msg, enabled: bool| {
+            Button::new()
+                .is_enabled(enabled)
+                .on_click(context.message(message))
+                .content(TextBlock::new().text(label))
+        };
+        let buttons = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(8.0)
+            .children((
+                button("New template", Msg::NewPropertyTemplate, true),
+                button(
+                    "New from document",
+                    Msg::NewPropertyTemplateFromDocument,
+                    self.can_make_template_from_document(),
+                ),
+                button("Import…", Msg::ImportPropertyTemplate, true),
+                button("Export…", Msg::ExportPropertyTemplate, has_one),
+                button("Delete", Msg::DeletePropertyTemplate, has_one),
+            ));
+        let mut rows = vec![
+            TextBlock::new()
+                .text(
+                    "Keep the document properties that many documents share as a template, \
+                     then apply it from Document Properties › Properties Template. Applying a \
+                     template adds its properties to the document and gives those the document \
+                     already has the template's values. A property left empty in the template \
+                     is only added, so it never clears a value. The document's other properties \
+                     stay as they are. Changes to a template are kept once you select Save.",
+                )
+                .foreground(MUTED)
+                .text_wrapping(TextWrapping::Wrap)
+                .margin(Thickness::new(0.0, 0.0, 0.0, 4.0))
+                .into(),
+            section("Template"),
+        ];
+        if has_one {
+            // Rebuilt when a choice in it is undone (see `template_chooser_key`), as it would
+            // otherwise keep showing the choice.
+            let chooser = StackPanel::new()
+                .keyed_children(vec![(
+                    self.template_chooser_key,
+                    ComboBox::new()
+                        .items_source(library.templates.iter().map(|t| t.name.clone()))
+                        .selected_index(library.active_index())
+                        .on_selection_changed(context.callback(Msg::PropertyTemplate))
+                        .width(THEME_CONTROL_WIDTH),
+                )])
+                .into();
+            rows.push(card(
+                "Template",
+                "Changes to the name and properties are kept once you select Save.",
+                chooser,
+            ));
+            let description = self
+                .template_name_problem()
+                .unwrap_or("The name the template is listed and exported under.");
+            rows.push(card(
+                "Name",
+                description,
+                TextBox::new()
+                    .text(self.property_template_name.clone())
+                    .placeholder_text("Template name")
+                    .on_text_changed(context.callback(Msg::PropertyTemplateName))
+                    .width(THEME_CONTROL_WIDTH)
+                    .into(),
+            ));
+        }
+        rows.push(card(
+            "Templates",
+            if has_one {
+                "Share a template with your team as a JSON file, or use one they share. New \
+                 from document starts from the properties of the open document."
+            } else {
+                "You have no property templates yet. Make one, start from the properties of \
+                 the open document, or import one your team shares."
+            },
+            buttons,
+        ));
+        if let Some(template) = active {
+            rows.push(section("Properties"));
+            let note: View = match crate::property_templates::yaml_problem(
+                &self.property_template_yaml,
+            ) {
+                Some(problem) => InfoBar::new()
+                    .severity(InfoBarSeverity::Warning)
+                    .message(problem)
+                    .is_open(true)
+                    .is_closable(false)
+                    .into(),
+                None => View::empty(),
+            };
+            leave_spelling_alone(context, "template-box", &self.template_box);
+            // Keyed by template, so that choosing another one gives a new box rather than
+            // handing it the text the last was about to report.
+            let key = template
+                .name
+                .bytes()
+                .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                });
+            let text_box = TextBox::new()
+                .element_ref(&self.template_box)
+                // As the text box ends its lines.
+                .text(self.property_template_yaml.replace('\n', "\r"))
+                .placeholder_text("audience: Staff\ndepartment: IT\ntags:\n  - Knowledge base")
+                .accepts_return(true)
+                .text_wrapping(TextWrapping::Wrap)
+                .min_height(200.0)
+                .on_text_changed(context.callback(Msg::PropertyTemplateYaml))
+                .slot(TextBoxSlot::Header, "YAML");
+            rows.push(
+                card_border()
+                    .content(
+                        StackPanel::new().spacing(12.0).children((
+                            TextBlock::new()
+                                .text(
+                                    "One property on each line, as name: value, as in a \
+                                     document's front matter. Indent lists and longer values \
+                                     under their property. Leave a value empty to add the \
+                                     property without changing a value the document has.",
+                                )
+                                .font_size(12.0)
+                                .foreground(MUTED)
+                                .text_wrapping(TextWrapping::Wrap),
+                            StackPanel::new().keyed_children(vec![(key, text_box)]),
+                            note,
+                            self.template_save_bar(context),
+                        )),
+                    )
+                    .into(),
+            );
+        }
+        category_page(self.window_width, "Property Templates", rows)
+    }
+
+    /// Save and Discard changes, on while the name or properties typed are not saved, and
+    /// whether they are.
+    fn template_save_bar(&self, context: &mut ViewContext<Self>) -> View {
+        let changed = self.template_draft_changed();
+        let state = if !changed {
+            "All changes saved."
+        } else if self.template_name_problem().is_some() {
+            "Unsaved changes. Fix the name to save them."
+        } else {
+            "Unsaved changes."
+        };
+        StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(8.0)
+            .children((
+                Button::new()
+                    .style(ButtonStyle::Accent)
+                    .is_enabled(self.can_save_property_template())
+                    .on_click(context.message(Msg::SavePropertyTemplate))
+                    .content(TextBlock::new().text("Save")),
+                Button::new()
+                    .is_enabled(changed)
+                    .on_click(context.message(Msg::DiscardPropertyTemplateChanges))
+                    .content(TextBlock::new().text("Discard changes")),
+                TextBlock::new()
+                    .text(state)
+                    .font_size(12.0)
+                    .foreground(MUTED)
+                    .margin(Thickness::new(4.0, 0.0, 0.0, 0.0))
+                    .vertical_alignment(VerticalAlignment::Center),
+            ))
+            .into()
     }
 }
 

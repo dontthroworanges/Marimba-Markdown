@@ -101,6 +101,28 @@ pub fn picture_address(bytes: &[u8]) -> Option<String> {
     Some(format!("data:image/{kind};base64,{}", base64(bytes)))
 }
 
+/// An SVG document as an address that holds it, to put in the document.
+pub fn svg_address(svg: &str) -> String {
+    format!("data:image/svg+xml;base64,{}", base64(svg.as_bytes()))
+}
+
+/// The white space around a picture printed alone (`picture_page`), in CSS pixels.
+pub const PICTURE_MARGIN: u32 = 24;
+
+/// A page that is only a picture, `size` in CSS pixels with `PICTURE_MARGIN` around it, and its
+/// alternative text, also its title: to print a diagram alone, on paper of that size.
+pub fn picture_page(address: &str, (width, height): (u32, u32), alt: &str) -> String {
+    let alt = escaped(alt);
+    format!(
+        "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{alt}</title>\n\
+         <style>\n@page {{ margin: 0; }}\nhtml, body {{ margin: 0; background: #fff; }}\n\
+         body {{ padding: {PICTURE_MARGIN}px; }}\n\
+         img {{ display: block; width: {width}px; height: {height}px; }}\n</style>\n</head>\n\
+         <body>\n<img src=\"{address}\" alt=\"{alt}\" width=\"{width}\" height=\"{height}\">\n\
+         </body>\n</html>\n"
+    )
+}
+
 fn escaped(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

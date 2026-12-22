@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diagram Lab</title>
+  <link rel="stylesheet" href="form.css">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header class="toolbar" role="toolbar" aria-label="File">
+    <button type="button" id="new" title="New (Ctrl+N)">New</button>
+    <button type="button" id="open" title="Open (Ctrl+O)">Open…</button>
+    <button type="button" id="save" title="Save (Ctrl+S)">Save</button>
+    <button type="button" id="save-as" title="Save As (Ctrl+Shift+S)">Save As…</button>
+    <span class="separator" role="separator"></span>
+    <button type="button" id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button type="button" id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span id="file-name" class="file-name"></span>
+  </header>
+  <main class="lab" id="lab"></main>
+  <script src="flowchart.js" charset="utf-8"></script>
+  <script src="form.js" charset="utf-8"></script>
+  <script src="lab.js" charset="utf-8"></script>
+</body>
+</html>

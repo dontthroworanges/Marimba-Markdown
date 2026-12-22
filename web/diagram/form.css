@@ -1,0 +1,278 @@
+/* The diagram form (form.js), in Diagram Lab and in the editor's diagram panel. Everything is
+ * under .diagram-form, so it takes nothing from the page around it; .df-dark is its dark look.
+ * Wide, the form and the drawing are side by side; narrow, the drawing is above the form. */
+.diagram-form {
+  --df-back: #f3f3f3;
+  --df-pane: #ffffff;
+  --df-border: #d1d1d1;
+  --df-text: #242424;
+  --df-muted: #616161;
+  --df-accent: #0f6cbd;
+  --df-accent-text: #ffffff;
+  --df-problem: #c50f1f;
+  --df-row: #fafafa;
+  --df-drawing: #ffffff;
+  container-type: inline-size;
+  height: 100%;
+  min-height: 0;
+  background: var(--df-back);
+  color: var(--df-text);
+  color-scheme: light;
+  font: 14px "Segoe UI", system-ui, sans-serif;
+  line-height: 1.35;
+}
+
+.diagram-form.df-dark {
+  --df-back: #202020;
+  --df-pane: #2b2b2b;
+  --df-border: #454545;
+  --df-text: #f3f3f3;
+  --df-muted: #c8c8c8;
+  --df-accent: #479ef5;
+  --df-accent-text: #000000;
+  --df-problem: #ff8a8a;
+  --df-row: #323232;
+  --df-drawing: #2b2b2b;
+  color-scheme: dark;
+}
+
+.diagram-form * { box-sizing: border-box; }
+
+.diagram-form :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+.diagram-form button {
+  background: var(--df-pane);
+  border: 1px solid var(--df-border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: default;
+}
+.diagram-form button:hover { border-color: var(--df-muted); }
+.diagram-form button:disabled { opacity: 0.5; }
+.diagram-form button.df-primary { background: var(--df-accent); border-color: var(--df-accent); color: var(--df-accent-text); }
+.diagram-form button.df-quiet { background: transparent; border-color: transparent; }
+.diagram-form button.df-quiet:hover { background: var(--df-pane); border-color: var(--df-border); }
+
+.diagram-form :is(input, select, textarea) {
+  background: var(--df-pane);
+  border: 1px solid var(--df-border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+
+.diagram-form :focus-visible {
+  outline: 2px solid var(--df-accent);
+  outline-offset: 1px;
+}
+
+/* Side by side when there is room; else the drawing on top. */
+.df-layout {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(140px, 38%) minmax(0, 1fr);
+  grid-template-areas: "preview" "form";
+}
+@container (min-width: 900px) {
+  .df-layout {
+    grid-template-columns: minmax(480px, 6fr) minmax(300px, 5fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "form preview";
+  }
+  .diagram-form .df-preview { border-bottom: 0; border-left: 1px solid var(--df-border); }
+}
+
+.diagram-form .df-form,
+.diagram-form .df-preview {
+  overflow: auto;
+  padding: 16px;
+  min-height: 0;
+}
+.diagram-form .df-form { grid-area: form; }
+.diagram-form .df-preview { grid-area: preview; border-bottom: 1px solid var(--df-border); }
+
+/* No drawing (the editor's panel): the form, then the source, scrolled together. */
+.df-layout.df-single { display: block; overflow: auto; }
+.diagram-form .df-single .df-form { overflow: visible; padding-bottom: 0; }
+.diagram-form .df-single .df-preview { overflow: visible; border: 0; padding-top: 0; }
+.diagram-form .df-single .df-source summary { margin-top: 0; }
+
+.diagram-form .df-heading {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.diagram-form fieldset {
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-pane);
+  margin: 0 0 16px;
+  padding: 8px 12px 12px;
+  min-width: 0;
+}
+
+.diagram-form legend { font-weight: 600; padding: 0 4px; }
+
+.diagram-form .df-field { display: grid; gap: 2px; margin-bottom: 8px; min-width: 0; }
+.diagram-form .df-help { color: var(--df-muted); font-size: 0.857em; }
+.diagram-form .df-field textarea { resize: vertical; min-height: 3.2em; }
+
+/* A step: its text and shape, then where it goes, then the buttons that add to it. */
+.diagram-form .df-steps {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.diagram-form .df-step {
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-row);
+  padding: 8px 10px;
+}
+
+.diagram-form .df-step-head {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr) minmax(0, 12em) auto;
+  align-items: end;
+  gap: 6px 8px;
+}
+.diagram-form .df-step-head .df-field,
+.diagram-form .df-link .df-field { margin: 0; }
+.diagram-form .df-grow { flex: 1 1 10em; }
+.diagram-form .df-number {
+  align-self: end;
+  padding-bottom: 5px;
+  color: var(--df-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.diagram-form .df-group-note {
+  margin: 4px 0 0 calc(1.5em + 8px);
+  color: var(--df-muted);
+  font-size: 0.857em;
+}
+
+.diagram-form .df-links {
+  list-style: none;
+  margin: 8px 0 0 calc(1.5em + 8px);
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.diagram-form .df-other { margin-left: 0; }
+
+/* Where it goes and its label, then how it looks. */
+.diagram-form .df-link {
+  display: grid;
+  grid-template-columns: 1em minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: "arrow to label remove" "arrow line ends .";
+  align-items: end;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--df-border);
+  background: var(--df-pane);
+  border-radius: 0 4px 4px 0;
+}
+.diagram-form .df-link :is(select, input) { width: 100%; }
+.diagram-form .df-link [data-area="to"] { grid-area: to; }
+.diagram-form .df-link [data-area="label"] { grid-area: label; }
+.diagram-form .df-link [data-area="line"] { grid-area: line; }
+.diagram-form .df-link [data-area="ends"] { grid-area: ends; }
+.diagram-form .df-link [data-area="remove"] { grid-area: remove; }
+.diagram-form .df-link [data-area="from"] { grid-area: from; }
+/* From a group: where it starts and goes, then its label and look. */
+.diagram-form .df-link.df-from { grid-template-areas: "arrow from to remove" "arrow label line ends"; }
+.diagram-form .df-arrow {
+  grid-area: arrow;
+  align-self: start;
+  padding-top: 1.6em;
+  color: var(--df-muted);
+}
+.diagram-form .df-step-head :is(select, input) { width: 100%; }
+
+.diagram-form .df-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0 calc(1.5em + 8px);
+}
+
+/* Narrow (the editor's panel): a step's shape under its text, and a connection's label on a
+ * line of its own. */
+@container (max-width: 560px) {
+  .diagram-form .df-step-head {
+    grid-template-columns: 1.5em minmax(0, 1fr) auto;
+    grid-template-areas: "number text remove" ". shape .";
+  }
+  .diagram-form .df-step-head .df-number { grid-area: number; }
+  .diagram-form .df-step-head .df-field:has(input) { grid-area: text; }
+  .diagram-form .df-step-head .df-field:has(select) { grid-area: shape; }
+  .diagram-form .df-step-head button { grid-area: remove; }
+  .diagram-form .df-link {
+    grid-template-columns: 1em minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: "arrow to to remove" "arrow label label label" "arrow line ends ends";
+  }
+  .diagram-form .df-link.df-from {
+    grid-template-areas: "arrow from from remove" "arrow to to to" "arrow label label label" "arrow line ends ends";
+  }
+}
+
+.diagram-form .df-empty { color: var(--df-muted); margin: 0 0 8px; }
+
+.diagram-form .df-notice {
+  border: 1px solid var(--df-border);
+  border-left: 4px solid var(--df-accent);
+  border-radius: 4px;
+  background: var(--df-pane);
+  padding: 8px 12px;
+  margin: 0 0 16px;
+}
+.diagram-form .df-notice p { margin: 0 0 6px; }
+.diagram-form .df-notice ul { margin: 4px 0 0; padding-left: 20px; }
+.diagram-form .df-notice code { font-family: Consolas, monospace; }
+
+.diagram-form .df-drawing {
+  background: var(--df-drawing);
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  padding: 16px;
+  min-height: 100px;
+  display: flex;
+  justify-content: center;
+}
+.diagram-form .df-drawing svg { max-width: 100%; height: auto; }
+.diagram-form .df-drawing.df-stale { opacity: 0.4; }
+
+.diagram-form .df-problem {
+  color: var(--df-problem);
+  min-height: 1.4em;
+  margin: 6px 0;
+}
+
+.diagram-form .df-source summary { cursor: default; margin: 8px 0; }
+.diagram-form .df-source-text {
+  width: 100%;
+  min-height: 14em;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.diagram-form .df-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

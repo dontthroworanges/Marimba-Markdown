@@ -8,6 +8,7 @@
 mod cloud;
 mod default_app;
 mod dictionary;
+mod document_template;
 mod document_theme;
 mod export;
 mod file_info;
@@ -15,8 +16,10 @@ mod heading_menu;
 mod import;
 mod heading_selection;
 mod keys;
+mod open_in_app;
 mod page;
 mod pdf;
+mod property_templates;
 mod recent;
 mod settings;
 mod spelling;
@@ -78,13 +81,15 @@ pub enum Tab {
     /// The commands of Word's right-click menu for a hyperlink, as a tab: shown only while the
     /// cursor is in a link.
     Link,
+    /// Like Word's Picture Format tab: shown only while a diagram is selected.
+    Diagram,
 }
 
 impl Tab {
     /// Word's contextual tabs: there only while the cursor is in what they are for, after the
     /// other tabs, their names in the accent color.
     pub fn is_contextual(self) -> bool {
-        matches!(self, Self::TableLayout | Self::Link)
+        matches!(self, Self::TableLayout | Self::Link | Self::Diagram)
     }
 }
 
@@ -163,6 +168,8 @@ pub struct SelectionState {
     pub has_selection: bool,
     /// The table the cursor is in, if any: the Table Layout tab shows while there is one.
     pub table: Option<TableState>,
+    /// A diagram is selected: the Diagram tab shows while one is.
+    pub diagram: bool,
 }
 
 /// Where the cursor is in a table, as the page reports it, for the Table Layout tab.
@@ -264,6 +271,48 @@ pub const TABLE_LAYOUT: &str = "Table Layout";
 /// The Link tab's name.
 pub const LINK_TAB: &str = "Link";
 
+/// The Diagram tab's name.
+pub const DIAGRAM_TAB: &str = "Diagram";
+
+/// The Diagram tab's commands, for the selected diagram (see `diagramCommand` in `web/editor.js`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DiagramCommand {
+    /// The diagram panel: the diagram's form, beside the page.
+    Edit,
+    Delete,
+    /// Export Diagram: the diagram alone, as a file of its own (see `export_diagram`).
+    Export(DiagramFormat),
+}
+
+impl DiagramCommand {
+    /// The message that asks the page to run it (Export is not the page's: see `run`).
+    fn message(self) -> Value {
+        let action = match self {
+            Self::Edit => "edit",
+            Self::Delete => "remove",
+            Self::Export(_) => "export",
+        };
+        json!({ "name": "diagram", "action": action })
+    }
+}
+
+/// What Diagram › Export Diagram writes the diagram as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DiagramFormat {
+    Png,
+    Pdf,
+    Jpeg,
+    Svg,
+}
+
+/// The formats in Diagram › Export Diagram: label and format.
+pub const DIAGRAM_FORMATS: [(&str, DiagramFormat); 4] = [
+    ("PNG Picture (.png)", DiagramFormat::Png),
+    ("PDF (.pdf)", DiagramFormat::Pdf),
+    ("JPEG Picture (.jpg)", DiagramFormat::Jpeg),
+    ("SVG Drawing (.svg)", DiagramFormat::Svg),
+];
+
 /// The link at the cursor, as the page reports it (see `linkState` in `web/editor.js`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LinkState {
@@ -295,6 +344,44 @@ pub enum LinkCommand {
     /// Takes the link away and keeps its text.
     Remove,
 }
+
+/// Home › Clipboard: WordPad's, in either view of the page.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClipboardCommand {
+    Cut,
+    Copy,
+    Paste,
+    /// The text alone, without its formatting (Ctrl+Shift+V).
+    PastePlain,
+}
+
+impl ClipboardCommand {
+    /// The browser's editing command that does it, as its keyboard shortcut does.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cut => "cut",
+            Self::Copy => "copy",
+            Self::Paste => "paste",
+            Self::PastePlain => "pasteAndMatchStyle",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        [Self::Cut, Self::Copy, Self::Paste, Self::PastePlain]
+            .into_iter()
+            .find(|command| command.name() == name)
+    }
+}
+
+/// The choices in Home › Clipboard › Paste's menu: label and command.
+pub const PASTE_MENU: [(&str, Command); 2] = [
+    ("Paste", Command::Clipboard(ClipboardCommand::Paste)),
+    ("Paste as Plain Text", Command::Clipboard(ClipboardCommand::PastePlain)),
+];
+
+/// Home › Theme's menu: before the text theme in use, and its last choice.
+pub const THEME_CHECK: &str = "\u{2713}  ";
+pub const THEME_MANAGER: &str = "Theme Manager…";
 
 /// The choices in Table Layout's menus (Select, Delete, Sort, Convert to Text), by label.
 pub const TABLE_MENUS: [(&str, TableCommand); 11] = [
@@ -337,15 +424,19 @@ pub enum Command {
     Export(ExportFormat),
     /// File › Rename: rename the open file where it is.
     Rename,
-    /// Share, and File › View Online and Version History: OneDrive's own commands for a file it
-    /// syncs (see `cloud`).
+    /// Share, and File › Online Options › View Online and Version History: OneDrive's own
+    /// commands for a file it syncs (see `cloud`).
     Cloud(cloud::Action),
+    /// File › Open › Open Parent Folder: the open file's folder in File Explorer.
+    OpenParentFolder,
     /// Help › About: Settings › About (the version, what the app is, where it lives).
     About,
     /// Open a web page in the default browser.
     OpenUrl(&'static str),
     Undo,
     Redo,
+    /// Home › Clipboard: cut, copy or paste in the page.
+    Clipboard(ClipboardCommand),
     Inline(InlineCommand),
     Kind(ParagraphKind),
     List(ListKind),
@@ -359,6 +450,8 @@ pub enum Command {
     Table(TableCommand),
     /// The Link tab: a command for the link the cursor is in.
     LinkAction(LinkCommand),
+    /// The Diagram tab: a command for the selected diagram.
+    Diagram(DiagramCommand),
     /// File › Document Properties: Settings › Document Properties.
     Properties,
     ToggleNavigation,
@@ -386,6 +479,18 @@ pub const EXPORT_FORMATS: [(&str, ExportFormat); 4] = [
     ("OpenDocument Text (.odt)", ExportFormat::OpenDocument),
     ("PDF (.pdf)", ExportFormat::Pdf),
     ("Web Page (.html)", ExportFormat::Html),
+];
+
+/// The choices in File › Open: label and command.
+pub const OPEN_MENU: [(&str, Command); 2] = [
+    ("Open Document", Command::Open),
+    ("Open Parent Folder", Command::OpenParentFolder),
+];
+
+/// The choices in File › Online Options: label and command.
+pub const ONLINE_MENU: [(&str, Command); 2] = [
+    ("View Online", Command::Cloud(cloud::Action::ViewOnline)),
+    ("Version History", Command::Cloud(cloud::Action::VersionHistory)),
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -423,6 +528,11 @@ pub enum DialogKind {
     /// Document Properties › Theme › Apply: name this theme in the document (None: no theme)
     /// and save it, after saying so. The field is "1" once "Don't show this again" is checked.
     ApplyDocumentTheme(Option<String>),
+    /// Settings › Property Templates › Delete: the template of this name, after asking.
+    DeletePropertyTemplate(String),
+    /// The property template shown has changes that are not saved: save them, or not, then do
+    /// this.
+    UnsavedPropertyTemplate(property_templates::TemplateAction),
     /// This newer version is downloaded: install it now (which restarts the app), or later?
     Update(crate::update::Update),
 }
@@ -476,6 +586,10 @@ pub enum Msg {
     DocumentTheme(Option<usize>),
     /// Document Properties › Theme › Apply: put the theme chosen in the document, and use it.
     ApplyDocumentTheme,
+    /// Document Properties › Properties Template: by index in `property_templates::Library::templates`.
+    DocumentTemplate(Option<usize>),
+    /// Document Properties › Properties Template › Apply: put the template's properties in the document.
+    ApplyDocumentTemplate,
     RawProperties(String),
     DialogField(usize, String),
     DialogClosed(ContentDialogResult),
@@ -502,12 +616,23 @@ pub enum Msg {
     RecentChosen(Command),
     /// A choice in File › Export As, by label.
     Export(String),
+    /// A choice in Diagram › Export Diagram, by label (see `DIAGRAM_FORMATS`).
+    ExportDiagram(String),
+    /// A choice in File › Open or File › Online Options, by label (see `OPEN_MENU` and
+    /// `ONLINE_MENU`).
+    FileMenu(String),
+    /// A choice in Home › Clipboard › Paste's menu, by label (see `PASTE_MENU`).
+    PasteMenu(String),
+    /// A choice in Home › Theme's menu, by label: a text theme, or Theme Manager.
+    ThemeMenu(String),
     /// A choice in one of Table Layout's menus, by label (see `TABLE_MENUS`).
     TableMenu(String),
     /// A choice in the Share button's menu, by label (see `cloud::SHARE_MENU`).
     ShareMenu(String),
     /// OneDrive's command ran, or why it could not.
     CloudDone(cloud::Action, Result<(), String>),
+    /// The file that OneDrive's temporary copy (the first path) is of was looked for.
+    OriginalFound(PathBuf, Option<PathBuf>),
     /// A choice in View › Theme.
     ThemeChosen(Option<usize>),
     /// The status bar zoom slider moved (its position, 0 to 100).
@@ -591,6 +716,21 @@ pub enum Msg {
     ThemeSize(usize, Option<f64>),
     ThemeColor(usize, Color),
     ResetThemeStyle(usize),
+    /// Settings › Property Templates: show a template (by index in `Library::templates`); make
+    /// an empty one, or one from the document's properties; rename the one shown; change its
+    /// YAML; ask to delete it, which `DialogKind::DeletePropertyTemplate` confirms; import a
+    /// template file; export the one shown to one.
+    PropertyTemplate(Option<usize>),
+    NewPropertyTemplate,
+    NewPropertyTemplateFromDocument,
+    PropertyTemplateName(String),
+    PropertyTemplateYaml(String),
+    /// Settings › Property Templates › Save and Discard changes: the name and YAML typed.
+    SavePropertyTemplate,
+    DiscardPropertyTemplateChanges,
+    DeletePropertyTemplate,
+    ImportPropertyTemplate,
+    ExportPropertyTemplate,
     /// Settings › Options › Default app for Markdown files: choose it in Windows Settings.
     ChooseDefaultApp,
     /// The pointer came to the Settings page, perhaps back from Windows Settings.
@@ -603,10 +743,12 @@ pub enum Msg {
     UpdateTick,
     /// A check for updates finished; whether the user asked for it, and what it found.
     UpdateChecked(bool, Result<crate::update::Found, String>),
-    /// Pandoc was looked for, to export this Markdown with (to this file, if known).
+    /// Pandoc was looked for, to export this Markdown with, and its diagrams as drawn (to this
+    /// file, if known).
     ExportReady(
         ExportFormat,
         String,
+        crate::pandoc::Diagrams,
         Option<PathBuf>,
         Result<crate::pandoc::Pandoc, crate::pandoc::Missing>,
     ),
@@ -646,6 +788,10 @@ enum Purpose {
     },
     /// Export it in a format, to this file if it is known already.
     Export(ExportFormat, Option<PathBuf>),
+    /// The diagrams in this Markdown, drawn for its export (see `Editor::draw_diagrams`).
+    Diagrams(ExportFormat, String, Option<PathBuf>),
+    /// The selected diagram, drawn to export it alone (see `Editor::export_diagram`).
+    Diagram(DiagramFormat),
     /// Show it as Markdown.
     ToSource,
     /// Show the Markdown typed in the source view as the visual page.
@@ -708,6 +854,64 @@ fn hook_button(
         }
     });
 }
+/// How wide File › Open recent's list may be, and its flyout around it (the list, its padding
+/// and border).
+pub const RECENT_LIST_MAX_WIDTH: f64 = 680.0;
+const RECENT_FLYOUT_MAX_WIDTH: f64 = RECENT_LIST_MAX_WIDTH + 40.0;
+
+/// Lets File › Open recent's flyout be as wide as its list. WinUI keeps a flyout to 456 pixels
+/// (`FlyoutThemeMaxWidth`), less than a list of long file names needs, which it then scrolls
+/// sideways, cutting off each row's X. Reactor has no way to style the flyout, so once the list
+/// is laid out in it (before it is drawn) the flyout around it is given more room. The list is
+/// built with the button, before it opens, so this has it in time. `list` is its Clear list
+/// button (Reactor refers to no panel), from which the presenter is found the same way.
+fn hook_recent_list(list: &ElementRef<Button>, hooked: &Rc<std::cell::Cell<usize>>) {
+    use crate::winui::{DependencyObject, IFrameworkElement, VisualTreeHelper};
+    use windows_core::Interface;
+    let hooked = Rc::clone(hooked);
+    _ = list.request_native_object(move |result| {
+        let Ok(object) = result else { return };
+        let address = Interface::as_raw(&object) as usize;
+        if hooked.get() == address {
+            return;
+        }
+        let hook = (|| {
+            let element: IFrameworkElement = object.cast()?;
+            let start: DependencyObject = object.cast()?;
+            let revoker = element.SizeChanged(move |_, _| {
+                // Up from the list to the flyout's presenter, which has the limit.
+                let mut node = start.clone();
+                for _ in 0..32 {
+                    let Ok(parent) = VisualTreeHelper::GetParent(&node) else {
+                        return;
+                    };
+                    let class = parent
+                        .cast::<windows_core::IInspectable>()
+                        .and_then(|parent| parent.GetRuntimeClassName())
+                        .map(|name| name.to_string_lossy())
+                        .unwrap_or_default();
+                    if class == "Microsoft.UI.Xaml.Controls.FlyoutPresenter" {
+                        if let Ok(presenter) = parent.cast::<IFrameworkElement>()
+                            && presenter.MaxWidth().is_ok_and(|w| w < RECENT_FLYOUT_MAX_WIDTH)
+                        {
+                            _ = presenter.SetMaxWidth(RECENT_FLYOUT_MAX_WIDTH);
+                        }
+                        return;
+                    }
+                    node = parent;
+                }
+            })?;
+            // The handler lives as long as the list does.
+            std::mem::forget(revoker);
+            windows_core::Result::Ok(())
+        })();
+        match hook {
+            Ok(()) => hooked.set(address),
+            Err(error) => crate::log::log!("Open recent's list could not be widened: {error}"),
+        }
+    });
+}
+
 /// The version, from Cargo.toml.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The app's icon, rendered from assets/marimba-markdown-16.svg and marimba-markdown.svg.
@@ -784,14 +988,20 @@ pub enum SettingsCategory {
     Options,
     /// The text themes: fonts, colors, weights and sizes of headings and paragraphs.
     Themes,
+    /// Sets of document properties to apply to documents.
+    Templates,
     About,
 }
 
+/// Settings › Property Templates' tag, which Document Properties › Properties Template links to.
+pub const TEMPLATES_TAG: &str = "templates";
+
 /// Settings' categories: tag, name and category.
-pub const SETTINGS_CATEGORIES: [(&str, &str, SettingsCategory); 4] = [
+pub const SETTINGS_CATEGORIES: [(&str, &str, SettingsCategory); 5] = [
     ("properties", "Document Properties", SettingsCategory::Properties),
     ("options", "Options", SettingsCategory::Options),
     ("themes", "Theme Manager", SettingsCategory::Themes),
+    (TEMPLATES_TAG, "Property Templates", SettingsCategory::Templates),
     ("about", "About", SettingsCategory::About),
 ];
 
@@ -873,6 +1083,16 @@ pub struct Editor {
     /// Document Properties › Theme: the choice in the list (see `Msg::DocumentTheme`), until
     /// Apply puts it in the document.
     pub(super) document_theme_choice: Option<usize>,
+    /// Settings › Property Templates: the templates and the one shown; as last saved; and the
+    /// name and YAML typed for the one shown, until Save (the name is kept even while it cannot
+    /// be used); and a number that rebuilds the list of templates when a choice in it is undone.
+    pub(super) property_templates: crate::property_templates::Library,
+    property_templates_saved: std::cell::RefCell<crate::property_templates::Library>,
+    pub(super) property_template_name: String,
+    pub(super) property_template_yaml: String,
+    pub(super) template_chooser_key: u64,
+    /// Document Properties › Properties Template: the choice in the list, until Apply.
+    pub(super) document_template_choice: Option<usize>,
     properties: Properties,
     /// The WebView2 the page runs in, and the channel to it.
     pub(super) web: ElementRef<WebView2>,
@@ -914,6 +1134,11 @@ pub struct Editor {
     /// OneDrive's command to start once the message is handled, and the one under way.
     cloud_request: Option<cloud::Action>,
     cloud_task: Option<ComponentTask>,
+    /// The temporary copy OneDrive made to open a SharePoint file (see `open_in_app`) that was
+    /// opened last, and the same file in a synced folder, once that is found.
+    original: Option<(PathBuf, Option<PathBuf>)>,
+    /// The temporary copy to look for the original of, once the message is handled.
+    original_request: Option<PathBuf>,
     /// Where the check for a newer version is (see `updates`), and the work doing it.
     update: updates::UpdateState,
     update_task: Option<ComponentTask>,
@@ -1006,6 +1231,8 @@ pub struct Editor {
     /// The text boxes for the dictionary and the YAML, whose text is not to be corrected.
     pub(super) dictionary_box: ElementRef<TextBox>,
     pub(super) yaml_box: ElementRef<TextBox>,
+    /// Settings › Property Templates' YAML box.
+    pub(super) template_box: ElementRef<TextBox>,
     /// Bumped to move focus to the search box once it is on screen.
     focus_search: u64,
     pub(super) root: ElementRef<Grid>,
@@ -1042,6 +1269,10 @@ pub struct Editor {
     /// File › Open recent's button, to close its list when a file is chosen.
     pub(super) recent_button: ElementRef<Button>,
     recent_button_hooked: Rc<std::cell::Cell<usize>>,
+    /// The Clear list button at the foot of File › Open recent's list, and the address of the
+    /// one last hooked (see `hook_recent_list`).
+    pub(super) recent_list: ElementRef<Button>,
+    recent_list_hooked: Rc<std::cell::Cell<usize>>,
     /// The X on each Open recent row, by index, with the address of the control last hooked.
     pub(super) recent_removes: Vec<(ElementRef<Button>, Rc<std::cell::Cell<usize>>)>,
     pub(super) styles_box: ElementRef<ComboBox>,
@@ -1108,6 +1339,9 @@ pub const ZOOM_PRESETS: [u16; 8] = [50, 75, 100, 125, 150, 200, 300, 500];
 /// The View tab's Page Width button, beside the zoom box: see [`Zoom::PageWidth`].
 pub const PAGE_WIDTH: &str = "Page Width";
 pub const PAGE_WIDTH_TIP: &str = "Page Width: the page as wide as the window, at 100%";
+/// The File tab's Document Properties button, also in the status bar beside Switch Background.
+pub const PROPERTIES_TIP: &str =
+    "Document Properties: the document's properties, its dictionary, and its file's details";
 /// The View tab's Switch Background button, also in the status bar beside Page Width.
 pub const SWITCH_BACKGROUND_TIP: &str =
     "Switch Background: show the page dark, or white again. The saved page is not changed";
@@ -1187,6 +1421,7 @@ impl Component for Editor {
         let saved = settings::Settings::load();
         // Before themes, Settings › Options had the size of normal text.
         let mut themes = crate::themes::Library::load(saved.paragraph_size);
+        let property_templates = crate::property_templates::Library::load();
         // Without a document to open, the default theme (a document may name its own).
         if path.is_none() {
             themes.use_default();
@@ -1231,6 +1466,15 @@ impl Component for Editor {
             themes_saved: std::cell::RefCell::new(themes.clone()),
             themes,
             theme_style_open: None,
+            property_template_name: property_templates.active.clone().unwrap_or_default(),
+            property_template_yaml: property_templates
+                .active()
+                .map(|template| template.yaml.clone())
+                .unwrap_or_default(),
+            template_chooser_key: 0,
+            document_template_choice: None,
+            property_templates_saved: std::cell::RefCell::new(property_templates.clone()),
+            property_templates,
             properties: Properties::None,
             web: ElementRef::new(),
             page: page::Page::default(),
@@ -1254,6 +1498,8 @@ impl Component for Editor {
             synced: false,
             cloud_request: None,
             cloud_task: None,
+            original: None,
+            original_request: None,
             update: updates::UpdateState::Idle,
             update_task: None,
             update_progress: std::sync::Arc::default(),
@@ -1320,6 +1566,7 @@ impl Component for Editor {
             search_box: ElementRef::new(),
             dictionary_box: ElementRef::new(),
             yaml_box: ElementRef::new(),
+            template_box: ElementRef::new(),
             focus_search: 0,
             root: ElementRef::new(),
             root_hooked: Rc::default(),
@@ -1339,6 +1586,8 @@ impl Component for Editor {
             recent_hover: None,
             recent_button: ElementRef::new(),
             recent_button_hooked: Rc::default(),
+            recent_list: ElementRef::new(),
+            recent_list_hooked: Rc::default(),
             recent_removes: (0..recent::MAX)
                 .map(|_| (ElementRef::new(), Rc::default()))
                 .collect(),
@@ -1399,6 +1648,7 @@ impl Editor {
         self.hook_styles_box();
         self.hook_recent_button();
         self.hook_recent_removes();
+        hook_recent_list(&self.recent_list, &self.recent_list_hooked);
         match message {
             Msg::PageInit => self.init_page(context),
             Msg::PageCore(core) => {
@@ -1467,6 +1717,7 @@ impl Editor {
                     "Help" => Tab::Help,
                     TABLE_LAYOUT if self.selection.table.is_some() => Tab::TableLayout,
                     LINK_TAB if self.link.is_some() => Tab::Link,
+                    DIAGRAM_TAB if self.selection.diagram => Tab::Diagram,
                     _ => Tab::Home,
                 };
                 if self.tab.is_contextual() && !self.tab_from.is_contextual() {
@@ -1533,13 +1784,25 @@ impl Editor {
                 }
             }
             Msg::ApplyDocumentTheme => self.apply_document_theme_choice(),
+            Msg::DocumentTemplate(index) => {
+                if index.is_some() {
+                    self.document_template_choice = index;
+                }
+            }
+            Msg::ApplyDocumentTemplate => self.apply_document_template(),
             Msg::DialogField(index, text) => {
                 if let Some(field) = self.dialog.as_mut().and_then(|d| d.fields.get_mut(index)) {
                     *field = text;
                 }
             }
             Msg::DialogClosed(result) => self.close_dialog(result),
-            Msg::CloseRequested => self.confirm_discard(Pending::Close),
+            Msg::CloseRequested => {
+                if self.template_draft_changed() {
+                    self.after_template_changes(property_templates::TemplateAction::Close);
+                } else {
+                    self.confirm_discard(Pending::Close);
+                }
+            }
             Msg::DismissProblem => self.problem = None,
             Msg::WindowSize(size) => {
                 self.window_width = size.width;
@@ -1562,6 +1825,36 @@ impl Editor {
                     self.run(Command::Export(format));
                 }
             }
+            Msg::ExportDiagram(label) => {
+                if let Some(&(_, format)) =
+                    DIAGRAM_FORMATS.iter().find(|(name, _)| *name == label)
+                {
+                    self.run(Command::Diagram(DiagramCommand::Export(format)));
+                }
+            }
+            Msg::FileMenu(label) => {
+                if let Some(&(_, command)) = OPEN_MENU
+                    .iter()
+                    .chain(&ONLINE_MENU)
+                    .find(|(name, _)| *name == label)
+                {
+                    self.run(command);
+                }
+            }
+            Msg::PasteMenu(label) => {
+                if let Some(&(_, command)) = PASTE_MENU.iter().find(|(name, _)| *name == label) {
+                    self.run(command);
+                }
+            }
+            Msg::ThemeMenu(label) => {
+                let name = label.strip_prefix(THEME_CHECK).unwrap_or(&label);
+                let themes = self.themes.all();
+                if let Some(index) = themes.iter().position(|theme| theme.display_name() == name) {
+                    self.run(Command::TextTheme(index));
+                } else if label == THEME_MANAGER {
+                    self.run(Command::ThemeManager);
+                }
+            }
             Msg::ShareMenu(label) => {
                 if let Some(&(_, _, action)) =
                     cloud::SHARE_MENU.iter().find(|(_, name, _)| *name == label)
@@ -1576,8 +1869,17 @@ impl Editor {
                     Err(error) => self.report(format!("{} did not open: {error}", action.name())),
                 }
             }
-            Msg::ExportReady(format, markdown, target, found) => {
-                self.export_with(format, markdown, target, found, context);
+            Msg::OriginalFound(copy, original) => {
+                if let Some(original) = &original {
+                    self.recent = recent::add(original);
+                    self.rehook_recent_removes();
+                }
+                if self.original.as_ref().is_some_and(|(open, _)| *open == copy) {
+                    self.original = Some((copy, original));
+                }
+            }
+            Msg::ExportReady(format, markdown, diagrams, target, found) => {
+                self.export_with(format, markdown, diagrams, target, found, context);
             }
             Msg::PdfPrepared(target, prepared) => self.pdf_prepared(target, prepared, context),
             Msg::PdfView(view) => self.pdf_view(view, context),
@@ -1613,6 +1915,10 @@ impl Editor {
                     if category == SettingsCategory::Themes && self.settings != Some(category) {
                         self.reload_text_themes();
                     }
+                    if category == SettingsCategory::Templates && self.settings != Some(category)
+                    {
+                        self.reload_property_templates();
+                    }
                     self.settings = Some(category);
                 }
             }
@@ -1639,6 +1945,22 @@ impl Editor {
             Msg::DeleteTextTheme => self.ask_to_delete_text_theme(),
             Msg::ImportTextTheme => self.import_text_theme(),
             Msg::ExportTextTheme => self.export_text_theme(),
+            Msg::PropertyTemplate(index) => self.choose_property_template(index),
+            Msg::NewPropertyTemplate => {
+                self.after_template_changes(property_templates::TemplateAction::New(false));
+            }
+            Msg::NewPropertyTemplateFromDocument => {
+                self.after_template_changes(property_templates::TemplateAction::New(true));
+            }
+            Msg::SavePropertyTemplate => _ = self.save_property_template(),
+            Msg::DiscardPropertyTemplateChanges => self.discard_template_changes(),
+            Msg::PropertyTemplateName(name) => self.rename_property_template(name),
+            Msg::PropertyTemplateYaml(yaml) => self.set_property_template_yaml(&yaml),
+            Msg::DeletePropertyTemplate => self.ask_to_delete_property_template(),
+            Msg::ImportPropertyTemplate => {
+                self.after_template_changes(property_templates::TemplateAction::Import);
+            }
+            Msg::ExportPropertyTemplate => self.export_property_template(),
             Msg::ThemeStyleOpen(index, open) => {
                 if open {
                     self.theme_style_open = Some(index);
@@ -1890,9 +2212,11 @@ impl Editor {
         self.color_caption_buttons();
         self.update_saved_tag(context);
         self.start_cloud(context);
+        self.find_original(context);
         self.start_import(context);
         self.sync_page();
-        self.close_guard.dirty.set(self.dirty);
+        // Unsaved changes to a property template are asked about on closing too.
+        self.close_guard.dirty.set(self.dirty || self.template_draft_changed());
         self.remember_choices();
     }
 
@@ -2048,6 +2372,12 @@ impl Editor {
             "used" => self.selected_headings.clear(),
             "state" => self.read_state(&message),
             "menu" => self.page.menu_reply(&message),
+            // The page has its cursor back after Home › Clipboard: the command can run there.
+            "clipboard" => {
+                if let Some(command) = message["name"].as_str().and_then(ClipboardCommand::from_name) {
+                    self.page.editing_command(command.name());
+                }
+            }
             "idle" => {
                 self.words = message["words"].as_u64();
                 if let Some(outline) = message["outline"].as_array() {
@@ -2151,6 +2481,7 @@ impl Editor {
             list,
             has_selection: flag("hasSelection"),
             table: read_table_state(&message["table"]),
+            diagram: flag("diagram"),
         };
         self.link = read_link_state(&message["link"]);
         // Table Layout goes when the cursor leaves the table, and Link when it leaves the link,
@@ -2158,6 +2489,7 @@ impl Editor {
         let gone = match self.tab {
             Tab::TableLayout => self.selection.table.is_none(),
             Tab::Link => self.link.is_none(),
+            Tab::Diagram => !self.selection.diagram,
             _ => false,
         };
         if gone {
@@ -2200,8 +2532,12 @@ impl Editor {
                     Some(markdown) => markdown.to_string(),
                     None => self.markdown_of(&message["doc"]),
                 };
-                self.find_pandoc_for_export(format, markdown, target, context);
+                self.draw_diagrams(format, markdown, target, context);
             }
+            Purpose::Diagrams(format, markdown, target) => {
+                self.diagrams_drawn(format, markdown, target, &message, context);
+            }
+            Purpose::Diagram(format) => self.diagram_drawn(format, &message, context),
             Purpose::ToSource => {
                 let markdown = self.markdown_of(&message["doc"]);
                 self.set_headings(source_headings(&markdown));
@@ -2371,6 +2707,12 @@ impl Editor {
             self.themes.save();
             *themes = self.themes.clone();
         }
+        // The property templates, in a file of their own.
+        let mut templates = self.property_templates_saved.borrow_mut();
+        if *templates != self.property_templates {
+            self.property_templates.save();
+            *templates = self.property_templates.clone();
+        }
     }
 
     /// Gives the Styles box its styled list (see the free function of the same name).
@@ -2468,6 +2810,7 @@ impl Editor {
     fn load(&mut self, document: Document) {
         self.properties = document.properties.clone();
         self.document_theme_choice = None;
+        self.document_template_choice = None;
         self.apply_document_theme();
         self.mode = Mode::Visual;
         self.source_snapshot = None;
@@ -2524,6 +2867,11 @@ impl Editor {
             Command::OpenUrl(url) => open_url(url),
             Command::SaveAs => self.save(true, None),
             Command::Export(format) => self.export(format, None),
+            Command::Diagram(DiagramCommand::Export(format)) => {
+                if self.mode == Mode::Visual {
+                    self.export_diagram(format);
+                }
+            }
             Command::Cloud(action) => {
                 // OneDrive shares the file as saved, so the page's changes are saved first.
                 if self.dirty {
@@ -2532,9 +2880,21 @@ impl Editor {
                     self.continue_pending(Pending::Cloud(action));
                 }
             }
-            Command::Rename => {
-                // Only a page saved to a file has a name to change.
+            Command::OpenParentFolder => {
                 if let Some(path) = &self.path {
+                    // Explorer opens another folder when the file is no longer there.
+                    if !path.exists() || !show_in_folder(path) {
+                        self.report(format!(
+                            "The folder of {} could not be opened.",
+                            file_name(path)
+                        ));
+                    }
+                }
+            }
+            Command::Rename => {
+                if self.can_rename()
+                    && let Some(path) = &self.path
+                {
                     let name = path
                         .file_stem()
                         .map(|stem| stem.to_string_lossy().into_owned())
@@ -2602,6 +2962,13 @@ impl Editor {
             Command::Link => self.open_dialog(DialogKind::Link),
             Command::PageLink => self.open_dialog(DialogKind::PageLink),
             Command::LinkAction(command) => self.link_command(command),
+            // In either view. The page first takes its cursor back from the ribbon, then says
+            // so, and the command runs there (see `Page::editing_command`).
+            Command::Clipboard(command) => {
+                self.page
+                    .post(json!({ "type": "clipboard", "name": command.name() }));
+                self.focus_web();
+            }
             Command::Insert(Insert::Image) => self.open_dialog(DialogKind::Image),
             Command::Insert(Insert::Video) => self.open_dialog(DialogKind::Video),
             Command::Insert(insert) => {
@@ -2613,7 +2980,9 @@ impl Editor {
                     },
                     Insert::Mermaid => Block::Code {
                         language: "mermaid".into(),
-                        code: "graph TD\n  A[Start] --> B[Finish]".into(),
+                        // As `Flowchart.starter` in web/diagram/flowchart.js: the page then
+                        // opens it in the diagram panel.
+                        code: "flowchart TD\n    accTitle: A new flowchart\n    A([Start]) --> B[First step]\n    B --> C([End])".into(),
                     },
                     Insert::Equation => Block::Math("x^2 + y^2 = z^2".into()),
                     _ => Block::Rule,
@@ -2655,6 +3024,7 @@ impl Editor {
                     Command::Indent => json!({ "name": "indent" }),
                     Command::Outdent => json!({ "name": "outdent" }),
                     Command::Table(table) => table.message(),
+                    Command::Diagram(diagram) => diagram.message(),
                     _ => return,
                 };
                 self.edit(message);
@@ -2735,6 +3105,8 @@ impl Editor {
             | DialogKind::Imported(_)
             | DialogKind::DeleteTheme(_)
             | DialogKind::ApplyDocumentTheme(_)
+            | DialogKind::DeletePropertyTemplate(_)
+            | DialogKind::UnsavedPropertyTemplate(_)
             | DialogKind::Update(_) => Vec::new(),
         };
         self.dialog = Some(Dialog { kind, fields });
@@ -2762,6 +3134,14 @@ impl Editor {
                 if result == ContentDialogResult::Primary {
                     self.delete_text_theme(&name);
                 }
+            }
+            DialogKind::DeletePropertyTemplate(name) => {
+                if result == ContentDialogResult::Primary {
+                    self.delete_property_template(&name);
+                }
+            }
+            DialogKind::UnsavedPropertyTemplate(action) => {
+                self.resolve_unsaved_template(result, action);
             }
             DialogKind::ApplyDocumentTheme(name) => {
                 if result == ContentDialogResult::Primary {
@@ -2985,9 +3365,59 @@ impl Editor {
     }
 
     /// Puts a file opened or saved at the top of File › Open recent (not in `KB_SELF_TEST`).
+    ///
+    /// OneDrive's temporary copy of a SharePoint file is not listed, as OneDrive deletes it. The
+    /// same file in a synced folder is, where there is one: it is looked for the first time, in
+    /// the background.
     fn remember_file(&mut self, path: &std::path::Path) {
-        if self.self_test.is_none() {
-            self.recent = recent::add(path);
+        if self.self_test.is_some() {
+            return;
+        }
+        if open_in_app::is_temporary(path) {
+            match &self.original {
+                Some((copy, original)) if copy == path => {
+                    if let Some(original) = original {
+                        self.recent = recent::add(original);
+                    }
+                }
+                _ => {
+                    self.original = Some((path.to_path_buf(), None));
+                    self.original_request = Some(path.to_path_buf());
+                }
+            }
+            return;
+        }
+        self.recent = recent::add(path);
+    }
+
+    /// Looks for the original of the temporary copy just opened, off the UI thread.
+    fn find_original(&mut self, context: &ComponentContext<Self>) {
+        if let Some(copy) = self.original_request.take() {
+            context.spawn_background(move |_| {
+                let original = open_in_app::synced_original(&copy).unwrap_or_else(|error| {
+                    crate::log::log!("no synced original of {}: {error}", copy.display());
+                    None
+                });
+                Msg::OriginalFound(copy, original)
+            });
+        }
+    }
+
+    /// Whether the open page is a file whose name can be changed here. Not OneDrive's temporary
+    /// copy of a SharePoint file.
+    fn can_rename(&self) -> bool {
+        self.path.as_deref().is_some_and(|path| !open_in_app::is_temporary(path))
+    }
+
+    /// Where dialogs to save a file start while OneDrive's temporary copy is open, as OneDrive
+    /// deletes what is in its folder: the original's folder, or else Documents.
+    fn lasting_folder(&self) -> Option<PathBuf> {
+        let path = self.path.as_deref().filter(|path| open_in_app::is_temporary(path))?;
+        match &self.original {
+            Some((copy, Some(original))) if copy == path => {
+                original.parent().map(std::path::Path::to_path_buf)
+            }
+            _ => open_in_app::documents_folder(),
         }
     }
 
@@ -3009,6 +3439,9 @@ impl Editor {
                 if self.path.is_none()
                     && let Some(folder) = &self.import_folder
                 {
+                    dialog = dialog.set_directory(folder);
+                }
+                if let Some(folder) = self.lasting_folder() {
                     dialog = dialog.set_directory(folder);
                 }
                 let picked = dialog.save_file();
@@ -4155,6 +4588,19 @@ fn hook_styles_box(styles_box: &ElementRef<ComboBox>, hooked: &Rc<std::cell::Cel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_commands_come_back_from_the_page_by_name() {
+        for (_, command) in PASTE_MENU {
+            let Command::Clipboard(command) = command else { panic!("{command:?}") };
+            assert_eq!(ClipboardCommand::from_name(command.name()), Some(command));
+        }
+        for command in [ClipboardCommand::Cut, ClipboardCommand::Copy] {
+            assert_eq!(ClipboardCommand::from_name(command.name()), Some(command));
+        }
+        // Only these: the page names the command the app runs.
+        assert_eq!(ClipboardCommand::from_name("selectAll"), None);
+    }
 
     #[test]
     fn a_renamed_file_keeps_its_folder_and_extension() {

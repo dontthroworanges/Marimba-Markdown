@@ -4,7 +4,8 @@
 //! Strong and Em, in a file that says it is PDF 1.4. PDF/UA-1 is built on PDF 1.7, where those
 //! types are not standard, so each must be mapped to one that is (a role map). The file also has
 //! no XMP metadata, which PDF/UA-1 asks for, with the document's title and a PDF/UA identifier,
-//! and its links have no description (Contents) for assistive technology.
+//! its links have no description (Contents) for assistive technology, and its figures have no
+//! bounding box.
 //!
 //! The changes are an incremental update: new versions of the catalog, the structure tree's
 //! root and the links, and the metadata, are added to the end of the file, and the rest is left
@@ -77,6 +78,8 @@ pub fn finish(pdf: &[u8], title: &str, links: &HashMap<String, String>) -> Resul
     let metadata = file.size;
     let (bodies, size) = list_bodies(&file, file.size + u32::from(add_metadata));
     changed.extend(bodies);
+    let boxes = figure_boxes(&file, &changed);
+    changed.extend(boxes);
 
     if !add_roles && !add_metadata && changed.is_empty() {
         return Ok(pdf.to_vec());
@@ -194,6 +197,387 @@ fn list_bodies(file: &File, mut next: u32) -> (BTreeMap<u32, Vec<u8>>, u32) {
         next += 1;
     }
     (changed, next)
+}
+
+/// Each Figure is given its bounding box, which PDF/UA-1 asks for (PAC: "Figure element on a
+/// single page with no bounding box"), and Chromium does not write: a Layout attribute, BBox,
+/// around where its content is drawn on its page. `changed` has the objects changed already,
+/// which are changed from. Only a Figure on one page (`/Pg`) whose content is marked-content
+/// numbers there, with no attributes yet, is given one, and its Placement (`stands_in_text`).
+/// Gives the objects changed.
+fn figure_boxes(file: &File, changed: &BTreeMap<u32, Vec<u8>>) -> BTreeMap<u32, Vec<u8>> {
+    let mut boxes = BTreeMap::new();
+    let mut contents: HashMap<u32, Option<Vec<u8>>> = HashMap::new();
+    let mut numbers: Vec<u32> = file.offsets.keys().copied().collect();
+    numbers.sort_unstable();
+    for number in numbers {
+        let element = match changed.get(&number) {
+            Some(element) => element.as_slice(),
+            None => match file.object(number) {
+                Ok(element) => element,
+                Err(_) => continue,
+            },
+        };
+        if !contains(element, b"/Type /StructElem")
+            || name_after(element, b"/S").as_deref() != Some("Figure")
+            || find_key(element, b"/A").is_some()
+        {
+            continue;
+        }
+        let (Some(page), Some(marks)) = (reference(element, b"/Pg"), marked_ids(element)) else {
+            continue;
+        };
+        let content = contents.entry(page).or_insert_with(|| page_content(file, page));
+        let Some(content) = content.as_deref() else { continue };
+        let Some([left, bottom, right, top]) = content_box(file, page, content, &marks) else {
+            continue;
+        };
+        let placement = if stands_in_text(file, changed, element) { "" } else { "\n/Placement /Block" };
+        let entry = format!(
+            "\n/A <</O /Layout{placement}\n/BBox [{} {} {} {}]>>",
+            decimal(left),
+            decimal(bottom),
+            decimal(right),
+            decimal(top)
+        );
+        if let Ok(element) = with_entries(element, &entry) {
+            boxes.insert(number, element);
+        }
+    }
+    boxes
+}
+
+/// Whether `element`'s parent is text it stands in: a paragraph, a heading, a label or an inline
+/// element. A Figure is placed Inline unless its Layout attribute says otherwise, and PAC flags an
+/// inline Figure among blocks ("Possibly inappropriate use of a Figure structure element"), so one
+/// that is not in text is given the Placement Block.
+fn stands_in_text(file: &File, changed: &BTreeMap<u32, Vec<u8>>, element: &[u8]) -> bool {
+    const IN_TEXT: &[&str] = &[
+        "P", "H", "H1", "H2", "H3", "H4", "H5", "H6", "Lbl", "Span", "Quote", "Note", "Reference",
+        "BibEntry", "Code", "Link", "Annot", "Ruby", "RB", "RT", "RP", "Warichu", "WT", "WP",
+    ];
+    let Some(parent) = reference(element, b"/P") else { return false };
+    let parent = match changed.get(&parent) {
+        Some(parent) => parent.as_slice(),
+        None => match file.object(parent) {
+            Ok(parent) => parent,
+            Err(_) => return false,
+        },
+    };
+    let Some(kind) = name_after(parent, b"/S") else { return false };
+    let kind = if STANDARD.contains(&kind.as_str()) { kind.as_str() } else { standard_for(&kind) };
+    IN_TEXT.contains(&kind)
+}
+
+/// A number as a PDF writes it: two places at most, and no trailing zeros.
+fn decimal(value: f64) -> String {
+    let text = format!("{value:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".into() } else { text.into() }
+}
+
+/// The marked-content numbers a structure element's `/K` names, when it names nothing else (a
+/// number, or an array of them).
+fn marked_ids(element: &[u8]) -> Option<BTreeSet<u64>> {
+    let at = find_key(element, b"/K")?;
+    let value = trim_start(&element[at + 2..]);
+    let list = match value.strip_prefix(b"[") {
+        Some(inside) => &inside[..find(inside, b"]")?],
+        None => &value[..value.iter().position(|&b| is_delimiter(b)).unwrap_or(value.len())],
+    };
+    let mut marks = BTreeSet::new();
+    for word in list.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+        marks.insert(std::str::from_utf8(word).ok()?.parse().ok()?);
+    }
+    (!marks.is_empty()).then_some(marks)
+}
+
+/// A page's content: its content streams, decoded, one after another.
+fn page_content(file: &File, page: u32) -> Option<Vec<u8>> {
+    let dictionary = file.object(page).ok()?;
+    let streams = match reference(dictionary, b"/Contents") {
+        Some(stream) => vec![stream],
+        None => {
+            let list = array(dictionary, b"/Contents")?;
+            let mut streams = Vec::new();
+            let mut rest = &list[1..list.len() - 1];
+            while !trim_start(rest).is_empty() {
+                let length = reference_length(trim_start(rest))?;
+                streams.push(u32::try_from(number(rest)?.0).ok()?);
+                rest = &trim_start(rest)[length..];
+            }
+            streams
+        }
+    };
+    let mut content = Vec::new();
+    for stream in streams {
+        content.extend(file.decoded(stream)?);
+        content.push(b'\n');
+    }
+    Some(content)
+}
+
+/// The box, `[left bottom right top]` on the page, around what the marked content numbered in
+/// `marks` draws: its paths, and its pictures and forms (XObjects, by the page's resources).
+/// None if it draws nothing that has a place.
+fn content_box(file: &File, page: u32, content: &[u8], marks: &BTreeSet<u64>) -> Option<[f64; 4]> {
+    const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut bounds: Option<[f64; 4]> = None;
+    let mut matrix = IDENTITY;
+    let mut saved = Vec::new();
+    // For each marked-content sequence open, whether it is one of `marks` or inside one.
+    let mut open: Vec<bool> = Vec::new();
+    let mut operands: Vec<Option<f64>> = Vec::new();
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    let mut mark: Option<u64> = None;
+    let add = |bounds: &mut Option<[f64; 4]>, matrix: &[f64; 6], x: f64, y: f64| {
+        let (x, y) = (
+            matrix[0] * x + matrix[2] * y + matrix[4],
+            matrix[1] * x + matrix[3] * y + matrix[5],
+        );
+        *bounds = Some(match *bounds {
+            None => [x, y, x, y],
+            Some([l, b, r, t]) => [l.min(x), b.min(y), r.max(x), t.max(y)],
+        });
+    };
+    let mut tokens = Tokens { text: content };
+    while let Some(token) = tokens.next() {
+        let inside = open.last().copied().unwrap_or(false);
+        let last = |count: usize| -> Option<Vec<f64>> {
+            let start = operands.len().checked_sub(count)?;
+            operands[start..].iter().copied().collect()
+        };
+        match token {
+            Token::Number(value) => {
+                operands.push(Some(value));
+                continue;
+            }
+            Token::Name(name) => {
+                names.push(name.to_vec());
+                operands.push(None);
+                continue;
+            }
+            Token::Dictionary(dictionary) => {
+                mark = number_after(dictionary, b"/MCID");
+                operands.push(None);
+                continue;
+            }
+            Token::Other => {
+                operands.push(None);
+                continue;
+            }
+            Token::Operator(operator) => match operator {
+                b"q" => saved.push(matrix),
+                b"Q" => matrix = saved.pop().unwrap_or(IDENTITY),
+                b"cm" => {
+                    if let Some(m) = last(6) {
+                        matrix = [
+                            m[0] * matrix[0] + m[1] * matrix[2],
+                            m[0] * matrix[1] + m[1] * matrix[3],
+                            m[2] * matrix[0] + m[3] * matrix[2],
+                            m[2] * matrix[1] + m[3] * matrix[3],
+                            m[4] * matrix[0] + m[5] * matrix[2] + matrix[4],
+                            m[4] * matrix[1] + m[5] * matrix[3] + matrix[5],
+                        ];
+                    }
+                }
+                b"BDC" => open.push(inside || mark.is_some_and(|mark| marks.contains(&mark))),
+                b"BMC" => open.push(inside),
+                b"EMC" => {
+                    open.pop();
+                }
+                b"m" | b"l" if inside => {
+                    if let Some(p) = last(2) {
+                        add(&mut bounds, &matrix, p[0], p[1]);
+                    }
+                }
+                b"c" if inside => {
+                    if let Some(p) = last(6) {
+                        for point in p.chunks(2) {
+                            add(&mut bounds, &matrix, point[0], point[1]);
+                        }
+                    }
+                }
+                b"v" | b"y" if inside => {
+                    if let Some(p) = last(4) {
+                        for point in p.chunks(2) {
+                            add(&mut bounds, &matrix, point[0], point[1]);
+                        }
+                    }
+                }
+                b"re" if inside => {
+                    if let Some(p) = last(4) {
+                        for (x, y) in [(0.0, 0.0), (p[2], 0.0), (0.0, p[3]), (p[2], p[3])] {
+                            add(&mut bounds, &matrix, p[0] + x, p[1] + y);
+                        }
+                    }
+                }
+                b"Do" if inside => {
+                    if let Some([l, b, r, t]) =
+                        names.last().and_then(|name| xobject_box(file, page, name))
+                    {
+                        for (x, y) in [(l, b), (r, b), (l, t), (r, t)] {
+                            add(&mut bounds, &matrix, x, y);
+                        }
+                    }
+                }
+                b"BI" => tokens.skip_inline_image(),
+                _ => {}
+            },
+        }
+        operands.clear();
+        names.clear();
+        mark = None;
+    }
+    bounds.filter(|[l, b, r, t]| r > l && t > b)
+}
+
+/// Where an XObject draws in its own space: a picture is the unit square; a form, its BBox
+/// through its Matrix.
+fn xobject_box(file: &File, page: u32, name: &[u8]) -> Option<[f64; 4]> {
+    let dictionary = file.object(page).ok()?;
+    let resources = match reference(dictionary, b"/Resources") {
+        Some(resources) => file.object(resources).ok()?,
+        None => dictionary,
+    };
+    let key = [b"/".as_slice(), name].concat();
+    let object = reference(resources, &key)?;
+    let (xobject, _) = file.stream(object)?;
+    if name_after(xobject, b"/Subtype").as_deref() == Some("Image") {
+        return Some([0.0, 0.0, 1.0, 1.0]);
+    }
+    let bbox = numbers(array(xobject, b"/BBox")?);
+    let [l, b, r, t] = <[f64; 4]>::try_from(bbox).ok()?;
+    let m = match array(xobject, b"/Matrix").map(numbers) {
+        Some(m) if m.len() == 6 => m,
+        _ => return Some([l, b, r, t]),
+    };
+    let corners = [(l, b), (r, b), (l, t), (r, t)]
+        .map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+    let xs = corners.map(|(x, _)| x);
+    let ys = corners.map(|(_, y)| y);
+    let min = |values: [f64; 4]| values.into_iter().fold(f64::INFINITY, f64::min);
+    let max = |values: [f64; 4]| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    Some([min(xs), min(ys), max(xs), max(ys)])
+}
+
+/// The numbers in an array, `[` to `]`.
+fn numbers(list: &[u8]) -> Vec<f64> {
+    list.strip_prefix(b"[")
+        .and_then(|inside| inside.strip_suffix(b"]"))
+        .unwrap_or(list)
+        .split(u8::is_ascii_whitespace)
+        .filter_map(|word| std::str::from_utf8(word).ok()?.parse().ok())
+        .collect()
+}
+
+/// A token of a content stream.
+enum Token<'a> {
+    Number(f64),
+    Name(&'a [u8]),
+    /// A dictionary, `<<` to `>>`, as written.
+    Dictionary(&'a [u8]),
+    Operator(&'a [u8]),
+    /// A string or an array's brackets.
+    Other,
+}
+
+/// The tokens of a content stream, in order.
+struct Tokens<'a> {
+    text: &'a [u8],
+}
+
+impl<'a> Tokens<'a> {
+    fn next(&mut self) -> Option<Token<'a>> {
+        loop {
+            self.text = trim_start(self.text);
+            // A comment, to the end of its line.
+            if self.text.first() == Some(&b'%') {
+                let end = self.text.iter().position(|&b| b == b'\n' || b == b'\r');
+                self.text = &self.text[end.unwrap_or(self.text.len())..];
+                continue;
+            }
+            break;
+        }
+        let text = self.text;
+        let first = *text.first()?;
+        let (token, length) = match first {
+            b'/' => {
+                let end = 1 + text[1..].iter().position(|&b| is_delimiter(b)).unwrap_or(text.len() - 1);
+                (Token::Name(&text[1..end]), end)
+            }
+            b'(' => {
+                let (mut depth, mut at) = (0usize, 1);
+                while at < text.len() {
+                    match text[at] {
+                        b'\\' => at += 1,
+                        b'(' => depth += 1,
+                        b')' if depth == 0 => break,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    at += 1;
+                }
+                (Token::Other, (at + 1).min(text.len()))
+            }
+            b'<' if text.get(1) == Some(&b'<') => {
+                let (mut depth, mut at) = (0usize, 0);
+                let mut end = text.len();
+                while at + 1 < text.len() {
+                    if &text[at..at + 2] == b"<<" {
+                        depth += 1;
+                        at += 2;
+                    } else if &text[at..at + 2] == b">>" {
+                        depth -= 1;
+                        at += 2;
+                        if depth == 0 {
+                            end = at;
+                            break;
+                        }
+                    } else {
+                        at += 1;
+                    }
+                }
+                (Token::Dictionary(&text[..end]), end)
+            }
+            b'<' => {
+                let end = find(text, b">").map_or(text.len(), |end| end + 1);
+                (Token::Other, end)
+            }
+            b'[' | b']' | b'{' | b'}' | b'>' | b')' => (Token::Other, 1),
+            _ => {
+                let end = text.iter().position(|&b| is_delimiter(b)).unwrap_or(text.len()).max(1);
+                let word = &text[..end];
+                let token = match std::str::from_utf8(word).ok().and_then(|word| word.parse().ok()) {
+                    Some(value) if !word.iter().any(u8::is_ascii_alphabetic) => Token::Number(value),
+                    _ => Token::Operator(word),
+                };
+                (token, end)
+            }
+        };
+        self.text = &text[length..];
+        Some(token)
+    }
+
+    /// Past an inline image's data, after `BI`: its `ID`, the data, and `EI`.
+    fn skip_inline_image(&mut self) {
+        let Some(data) = find(self.text, b"ID") else {
+            self.text = &[];
+            return;
+        };
+        let mut at = data + 2;
+        while let Some(found) = find(&self.text[at..], b"EI") {
+            let end = at + found;
+            let before = self.text[end - 1];
+            let after = self.text.get(end + 2).copied();
+            if before.is_ascii_whitespace() && after.is_none_or(is_delimiter) {
+                self.text = &self.text[end + 2..];
+                return;
+            }
+            at = end + 2;
+        }
+        self.text = &[];
+    }
 }
 
 /// The elements a structure element's `/K` names, when it names only elements (`n 0 R`, alone
@@ -386,6 +770,56 @@ impl<'a> File<'a> {
             Ok(body)
         } else {
             Err(missing())
+        }
+    }
+
+    /// A stream object: its dictionary, and its data as written.
+    fn stream(&self, number: u32) -> Option<(&'a [u8], &'a [u8])> {
+        let start = *self.offsets.get(&number)?;
+        let text = self.pdf.get(start..)?;
+        let header = format!("{number} 0 obj");
+        let body = trim_start(text.strip_prefix(header.as_bytes())?);
+        let at = find(body, b"stream")?;
+        let dictionary = trim_end(&body[..at]);
+        if !(dictionary.starts_with(b"<<") && dictionary.ends_with(b">>")) {
+            return None;
+        }
+        let rest = &body[at + 6..];
+        let rest = rest.strip_prefix(b"\r\n").or_else(|| rest.strip_prefix(b"\n"))?;
+        // Its length, unless that is another object; else up to endstream.
+        let length = match reference(dictionary, b"/Length") {
+            None => number_after(dictionary, b"/Length").and_then(|n| usize::try_from(n).ok()),
+            Some(_) => None,
+        };
+        let data = match length.filter(|&length| length <= rest.len()) {
+            Some(length) => &rest[..length],
+            None => {
+                let end = find(rest, b"endstream")?;
+                let data = &rest[..end];
+                let data = data.strip_suffix(b"\n").unwrap_or(data);
+                data.strip_suffix(b"\r").unwrap_or(data)
+            }
+        };
+        Some((dictionary, data))
+    }
+
+    /// A stream's data, decoded: as written, or inflated (FlateDecode). None for any other
+    /// filter.
+    fn decoded(&self, number: u32) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let (dictionary, data) = self.stream(number)?;
+        if find_key(dictionary, b"/DecodeParms").is_some() {
+            return None;
+        }
+        match name_after(dictionary, b"/Filter").as_deref() {
+            None if find_key(dictionary, b"/Filter").is_some() => None,
+            None => Some(data.to_vec()),
+            Some("FlateDecode") => {
+                let mut out = Vec::new();
+                flate2::read::ZlibDecoder::new(data).read_to_end(&mut out).ok()?;
+                Some(out)
+            }
+            Some(_) => None,
         }
     }
 }
@@ -725,12 +1159,14 @@ mod tests {
     }
 
     /// A PDF of `objects`, numbered from 1, with object `root` as its catalog.
-    fn build(objects: &[&str], root: usize) -> Vec<u8> {
+    fn build<T: AsRef<[u8]>>(objects: &[T], root: usize) -> Vec<u8> {
         let mut pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
         let mut offsets = Vec::new();
         for (index, object) in objects.iter().enumerate() {
             offsets.push(pdf.len());
-            pdf.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+            pdf.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+            pdf.extend_from_slice(object.as_ref());
+            pdf.extend_from_slice(b"\nendobj\n");
         }
         let xref = pdf.len();
         pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
@@ -895,6 +1331,104 @@ mod tests {
         let mut updated: Vec<u32> = file.offsets.keys().copied().collect();
         updated.sort_unstable();
         assert_eq!(updated, [5, 7, 8, 9, 15, 16]);
+    }
+
+    /// A page with a picture and a figure drawn with lines, as Chromium prints them: upside
+    /// down (its first `cm`), the figures' content marked, with text around them.
+    fn with_figures(content: Vec<u8>, filter: &str) -> Vec<u8> {
+        let mut stream = format!("<</Length {}{filter}>>\nstream\n", content.len()).into_bytes();
+        stream.extend_from_slice(&content);
+        stream.extend_from_slice(b"\nendstream");
+        let objects: Vec<Vec<u8>> = [
+            "<</Title (Figures)>>",
+            "<</Type /Pages\n/Count 1\n/Kids [7 0 R]>>",
+            "<</Type /StructTreeRoot\n/K 4 0 R>>",
+            "<</Type /StructElem\n/S /Document\n/P 3 0 R\n/K [5 0 R 6 0 R 11 0 R 12 0 R]>>",
+            "<</Type /StructElem\n/S /Figure\n/Alt (A picture)\n/P 4 0 R\n/Pg 7 0 R\n/K 1>>",
+            "<</Type /StructElem\n/S /Figure\n/Alt (Lines)\n/P 13 0 R\n/Pg 7 0 R\n/K [2]>>",
+            "<</Type /Page\n/Parent 2 0 R\n/MediaBox [0 0 612 792]\n/Resources <</XObject <</X9 9 0 R>>>>\n/Contents 8 0 R>>",
+        ]
+        .into_iter()
+        .map(|object| object.as_bytes().to_vec())
+        .chain([
+            stream,
+            b"<</Type /XObject\n/Subtype /Image\n/Width 1\n/Height 1\n/Length 1>>\nstream\nx\nendstream".to_vec(),
+            b"<</Type /Catalog\n/Pages 2 0 R\n/StructTreeRoot 3 0 R\n/Metadata 1 0 R>>".to_vec(),
+            // A figure with attributes already, and one with no content.
+            b"<</Type /StructElem\n/S /Figure\n/A <</O /Layout>>\n/P 4 0 R\n/Pg 7 0 R\n/K 1>>".to_vec(),
+            b"<</Type /StructElem\n/S /Figure\n/P 4 0 R\n/Pg 7 0 R\n/K 5>>".to_vec(),
+            // The paragraph the lines stand in.
+            b"<</Type /StructElem\n/S /P\n/P 4 0 R\n/K [6 0 R]>>".to_vec(),
+        ])
+        .collect();
+        build(&objects, 10)
+    }
+
+    const FIGURES: &[u8] = b"1 0 0 -1 0 792 cm\n\
+        /P <</MCID 0 >>BDC\nBT\n/F1 12 Tf\n1 0 0 -1 72 72 Tm\n(Text \\) here) Tj\nET\nEMC\n\
+        /Figure <</MCID 1 >>BDC\nq\n300 0 0 150 100 200 cm\n/X9 Do\nQ\nEMC\n\
+        /Figure <</MCID 2 >>BDC\nq\n0.5 0 0 0.5 50 400 cm\n/Artifact BMC\n0 0 m\n200 100.5 l\nS\nEMC\n\
+        10 10 40 20 re\nf\nQ\nEMC\n\
+        /P <</MCID 3 >>BDC\n0 0 m\n612 792 l\nS\nEMC\n";
+
+    #[test]
+    fn figures_get_their_bounding_box() {
+        let pdf = with_figures(FIGURES.to_vec(), "");
+        let done = finish(&pdf, "Figures", &HashMap::new()).unwrap();
+        let file = File::read(&done).unwrap();
+        // The picture: the unit square through both transforms, from the page's bottom.
+        let picture = text(file.object(5).unwrap());
+        // It is among blocks, so it is placed as one.
+        let block = "/K 1\n/A <</O /Layout\n/Placement /Block\n/BBox [100 442 400 592]>>>>";
+        assert!(picture.ends_with(block), "{picture}");
+        // The lines, inside content of its own, and the rectangle: x 50 to 150, y (from the
+        // top) 400 to 450.25.
+        let lines = text(file.object(6).unwrap());
+        // In a paragraph it stays inline.
+        assert!(lines.ends_with("/A <</O /Layout\n/BBox [50 341.75 150 392]>>>>"), "{lines}");
+        // Not changed: the one with attributes, and the one that draws nothing.
+        let updated: BTreeSet<u32> = file.offsets.keys().copied().collect();
+        assert!(!updated.contains(&11) && !updated.contains(&12), "{updated:?}");
+    }
+
+    #[test]
+    fn compressed_content_is_read() {
+        use std::io::Write;
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(FIGURES).unwrap();
+        let pdf = with_figures(encoder.finish().unwrap(), "\n/Filter /FlateDecode");
+        let done = finish(&pdf, "Figures", &HashMap::new()).unwrap();
+        let picture = text(File::read(&done).unwrap().object(5).unwrap());
+        assert!(picture.ends_with("/BBox [100 442 400 592]>>>>"), "{picture}");
+        // Another filter is not read.
+        let pdf = with_figures(FIGURES.to_vec(), "\n/Filter /LZWDecode");
+        let done = finish(&pdf, "Figures", &HashMap::new()).unwrap();
+        assert!(!text(File::read(&done).unwrap().object(5).unwrap()).contains("/BBox"));
+    }
+
+    /// A real print: the tagged PDF at `KB_PDF` (as Chromium prints it), finished, to
+    /// `KB_PDF_OUT`, to look at or check with PAC.
+    #[test]
+    #[ignore = "needs a printed PDF"]
+    fn a_printed_pdf_is_finished() {
+        let pdf = std::fs::read(std::env::var_os("KB_PDF").expect("KB_PDF")).unwrap();
+        let done = finish(&pdf, "Printed", &HashMap::new()).unwrap();
+        let file = File::read(&done).unwrap();
+        let figures = file
+            .offsets
+            .keys()
+            .filter_map(|&number| file.object(number).ok())
+            .filter(|element| name_after(element, b"/S").as_deref() == Some("Figure"))
+            .map(text)
+            .collect::<Vec<_>>();
+        assert!(!figures.is_empty() && figures.iter().all(|figure| figure.contains("/BBox [")), "{figures:?}");
+        println!("{}", figures.join("\n"));
+        std::fs::write(std::env::var_os("KB_PDF_OUT").expect("KB_PDF_OUT"), done).unwrap();
+    }
+
+    #[test]
+    fn numbers_are_written_short() {
+        assert_eq!([decimal(100.0), decimal(341.754), decimal(-0.001), decimal(0.5)], ["100", "341.75", "0", "0.5"]);
     }
 
     #[test]

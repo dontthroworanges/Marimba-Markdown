@@ -109,26 +109,57 @@ unsafe extern "system" {
 
 // From winreg.h and winnt.h.
 const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+pub(super) const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
 const KEY_READ: u32 = 0x2_0019;
 const RRF_RT_REG_SZ: u32 = 0x2;
 const ERROR_SUCCESS: u32 = 0;
 
-fn wide(text: &str) -> Vec<u16> {
+pub(super) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
 /// The folders on this computer that OneDrive syncs, for this user.
 fn mount_points() -> Vec<PathBuf> {
-    let providers = wide(r"Software\SyncEngines\Providers\OneDrive");
+    subkey_values(
+        HKEY_CURRENT_USER,
+        r"Software\SyncEngines\Providers\OneDrive",
+        "MountPoint",
+    )
+    .into_iter()
+    .map(|(_, folder)| PathBuf::from(folder))
+    .collect()
+}
+
+/// The web address of each folder that OneDrive syncs, as it lists them (spaces and all), and the
+/// folder on this computer.
+pub(super) fn synced_addresses() -> Vec<(String, PathBuf)> {
+    const PROVIDERS: &str = r"Software\SyncEngines\Providers\OneDrive";
+    let values = |value| subkey_values(HKEY_CURRENT_USER, PROVIDERS, value);
+    // FullRemotePath is the folder that is synced, where that is not the whole library, whose
+    // address is UrlNamespace. OneDrive does not give it for every folder.
+    let (folders, libraries) = (values("FullRemotePath"), values("UrlNamespace"));
+    values("MountPoint")
+        .into_iter()
+        .filter_map(|(key, mount)| {
+            let (_, address) = folders
+                .iter()
+                .chain(&libraries)
+                .find(|(other, _)| *other == key)?;
+            Some((address.clone(), PathBuf::from(mount)))
+        })
+        .collect()
+}
+
+/// The text of `value` in each of `key`'s subkeys that has it, with the subkey's name.
+pub(super) fn subkey_values(root: isize, key: &str, value: &str) -> Vec<(String, String)> {
+    let path = wide(key);
     let mut key = 0;
     // SAFETY: the subkey is null-terminated and `key` is a valid place to write.
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, providers.as_ptr(), 0, KEY_READ, &mut key) }
-        != ERROR_SUCCESS
-    {
+    if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) } != ERROR_SUCCESS {
         return Vec::new();
     }
-    let value = wide("MountPoint");
-    let mut folders = Vec::new();
+    let value = wide(value);
+    let mut values = Vec::new();
     for index in 0.. {
         let mut name = [0_u16; 256];
         let mut length = name.len() as u32;
@@ -167,13 +198,14 @@ fn mount_points() -> Vec<PathBuf> {
             let text = String::from_utf16_lossy(&buffer[..size as usize / 2]);
             let text = text.trim_end_matches('\0');
             if !text.is_empty() {
-                folders.push(PathBuf::from(text));
+                let name = String::from_utf16_lossy(&name[..length as usize]);
+                values.push((name, text.to_string()));
             }
         }
     }
     // SAFETY: `key` was opened above.
     unsafe { RegCloseKey(key) };
-    folders
+    values
 }
 
 /// Runs OneDrive's `action` on the file at `path`, its dialogs owned by `window`. OneDrive's
@@ -181,13 +213,32 @@ fn mount_points() -> Vec<PathBuf> {
 /// and waits for: call it off the UI thread.
 pub fn run(action: Action, path: &Path, window: isize) -> Result<(), String> {
     let path = path.to_path_buf();
-    std::thread::spawn(move || invoke(action, &path, window))
-        .join()
-        .unwrap_or_else(|_| Err("OneDrive's command stopped unexpectedly".into()))
+    in_apartment(move || invoke(action, &path, window))
+}
+
+/// Runs `work`, which uses OneDrive's COM objects, on a thread of its own in a single-threaded
+/// apartment, and waits for it.
+pub(super) fn in_apartment<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    std::thread::spawn(move || {
+        // SAFETY: this thread was made for the work and has no apartment yet.
+        let initialized =
+            unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED) };
+        if initialized < 0 {
+            return Err(format!("COM could not start (0x{initialized:08X})"));
+        }
+        let result = work();
+        // SAFETY: matches the CoInitializeEx above, after the work has released its objects.
+        unsafe { CoUninitialize() };
+        result
+    })
+    .join()
+    .unwrap_or_else(|_| Err("OneDrive's command stopped unexpectedly".into()))
 }
 
 #[repr(C)]
-struct Guid(u32, u16, u16, [u8; 8]);
+pub(super) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 const IID_ISHELLITEM: Guid = Guid(
     0x43826d1e,
@@ -209,7 +260,7 @@ const BHID_SFUIOBJECT: Guid = Guid(
     [0x8e, 0x3a, 0x00, 0xc0, 0x4f, 0x68, 0x37, 0xd5],
 );
 
-type Unknown = *mut *const usize;
+pub(super) type Unknown = *mut *const usize;
 
 /// IShellItem's methods after IUnknown's (shobjidl_core.h).
 #[repr(C)]
@@ -291,11 +342,11 @@ const SW_SHOWNORMAL: i32 = 1;
 const FIRST: u32 = 1;
 
 /// Releases a COM object when dropped.
-struct Released<V>(Unknown, std::marker::PhantomData<V>);
+pub(super) struct Released<V>(pub Unknown, pub std::marker::PhantomData<V>);
 
 impl<V> Released<V> {
     /// SAFETY: `object` is a live COM object whose vtable starts as `V` does.
-    unsafe fn vtbl(&self) -> &V {
+    pub(super) unsafe fn vtbl(&self) -> &V {
         unsafe { &*(*self.0).cast::<V>() }
     }
 }
@@ -310,19 +361,8 @@ impl<V> Drop for Released<V> {
     }
 }
 
+/// Runs the command, on a thread in an apartment (see `in_apartment`).
 fn invoke(action: Action, path: &Path, window: isize) -> Result<(), String> {
-    // SAFETY: this thread was made for the call and has no apartment yet.
-    let initialized = unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED) };
-    if initialized < 0 {
-        return Err(format!("COM could not start (0x{initialized:08X})"));
-    }
-    let result = invoke_in_apartment(action, path, window);
-    // SAFETY: matches the CoInitializeEx above, after every object is released.
-    unsafe { CoUninitialize() };
-    result
-}
-
-fn invoke_in_apartment(action: Action, path: &Path, window: isize) -> Result<(), String> {
     let file = wide(&path.to_string_lossy());
     let mut item: Unknown = std::ptr::null_mut();
     // SAFETY: the path is null-terminated and `item` a valid place to write.

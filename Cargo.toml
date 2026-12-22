@@ -1,6 +1,6 @@
 [package]
 name = "kb-editor"
-version = "0.8.1"
+version = "0.8.3"
 edition = "2024"
 rust-version = "1.95"
 description = "Marimba Markdown: a native Markdown editor for SharePoint Knowledge Base articles"
@@ -9,8 +9,15 @@ description = "Marimba Markdown: a native Markdown editor for SharePoint Knowled
 name = "MarimbaMarkdown"
 path = "src/main.rs"
 
+# The diagram form on its own, for trying it out before it joins the editor (not shipped:
+# build/publish.ps1 copies only MarimbaMarkdown.exe).
+[[bin]]
+name = "DiagramLab"
+path = "src/lab/main.rs"
+
 [dependencies]
 comrak = { version = "1.2.0", default-features = false }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 serde_json = "1"
 raw-window-handle = "0.6"
 rfd = { version = "0.18.0", default-features = false }

@@ -15,6 +15,7 @@ mod markdown;
 mod odt;
 mod pandoc;
 mod pdf_ua;
+mod property_templates;
 mod themes;
 mod update;
 mod webview;

@@ -6,7 +6,8 @@
 //! `markdown::to_pandoc`) and what it makes of it comes back, both through pipes.
 
 use crate::markdown::{
-    ExportFormat, PANDOC_API_VERSION, PictureFile, Place, about, pictures, places, to_pandoc,
+    DiagramFile, ExportFormat, PANDOC_API_VERSION, PictureFile, Place, about, pictures, places,
+    to_pandoc,
 };
 use crate::themes::Theme;
 use serde_json::Value;
@@ -134,6 +135,28 @@ fn is_at_least(version: &str, oldest: &[u64]) -> bool {
 /// What an export left out, for the user.
 pub type Notes = Vec<String>;
 
+/// A Mermaid diagram as the page drew it for an export, in light colors (see `diagrams` in
+/// web/editor.js).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawing {
+    /// An SVG document as wide and high as `size`.
+    pub svg: String,
+    /// The same as a PNG, at twice the size for a Word or OpenDocument document, or three times
+    /// for a PDF.
+    pub png: Option<Vec<u8>>,
+    /// Its width and height in pixels.
+    pub size: (u32, u32),
+    /// What it shows, for those who cannot see it.
+    pub alt: String,
+}
+
+/// The page's diagrams that were drawn, by their sources, and why the others were not.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Diagrams {
+    pub drawn: HashMap<String, Drawing>,
+    pub notes: Notes,
+}
+
 /// The file that `print_html` writes.
 pub const PRINT_FILE: &str = "page.html";
 
@@ -141,17 +164,29 @@ pub const PRINT_FILE: &str = "page.html";
 pub fn print_html(
     pandoc: &Pandoc,
     markdown: &str,
+    diagrams: &Diagrams,
     theme: &Theme,
     target: &Path,
 ) -> Result<(Folder, Notes), String> {
     let (body, notes) =
-        convert_html(pandoc, ExportFormat::Pdf, markdown, crate::download::get)?;
+        convert_html(pandoc, ExportFormat::Pdf, markdown, diagrams, crate::download::get)?;
     // No contents: a PDF has bookmarks.
     let document = with_heading_rules(&html_document(&body, markdown, &[], theme, target));
     let folder = Folder::new().map_err(|error| format!("No room to work in: {error}"))?;
     std::fs::write(folder.0.join(PRINT_FILE), document)
         .map_err(|error| format!("A temporary file could not be written: {error}"))?;
     Ok((folder, notes))
+}
+
+/// Writes a page that is only this picture (PNG), `size` in CSS pixels, to be printed to a PDF of
+/// its own (Diagram › Export Diagram), in a folder of its own. See `crate::html::picture_page`.
+pub fn picture_html(png: &[u8], size: (u32, u32), alt: &str) -> Result<Folder, String> {
+    let address = crate::html::picture_address(png)
+        .ok_or_else(|| "the drawing is not a picture".to_string())?;
+    let folder = Folder::new().map_err(|error| format!("No room to work in: {error}"))?;
+    std::fs::write(folder.0.join(PRINT_FILE), crate::html::picture_page(&address, size, alt))
+        .map_err(|error| format!("A temporary file could not be written: {error}"))?;
+    Ok(folder)
 }
 
 /// The rule under each H1 and H2 as a rule (`<hr>`) after it, for a PDF: a heading's own border
@@ -177,30 +212,32 @@ fn html_document(
 }
 
 /// Writes the page in a format, in a text theme. Its pictures are
-/// downloaded. (A PDF is printed: see `print_html`.)
+/// downloaded, and its diagrams are as `diagrams` has them drawn. (A PDF is printed: see
+/// `print_html`.)
 pub fn export(
     pandoc: &Pandoc,
     format: ExportFormat,
     markdown: &str,
+    diagrams: &Diagrams,
     theme: &Theme,
     target: &Path,
 ) -> Result<Notes, String> {
     let download = crate::download::get;
     let (document, notes) = match format {
         ExportFormat::Word => {
-            let (document, notes) = convert(pandoc, format, markdown, download)?;
+            let (document, notes) = convert(pandoc, format, markdown, diagrams, download)?;
             let document = crate::docx::finish(&document, theme, &crate::fonts::is_installed)
                 .map_err(|error| format!("Pandoc's document could not be read: {error}"))?;
             (document, notes)
         }
         ExportFormat::OpenDocument => {
-            let (document, notes) = convert(pandoc, format, markdown, download)?;
+            let (document, notes) = convert(pandoc, format, markdown, diagrams, download)?;
             let document = crate::odt::finish(&document, theme)
                 .map_err(|error| format!("Pandoc's document could not be read: {error}"))?;
             (document, notes)
         }
         ExportFormat::Html => {
-            let (body, notes) = convert_html(pandoc, format, markdown, download)?;
+            let (body, notes) = convert_html(pandoc, format, markdown, diagrams, download)?;
             let contents = places(markdown);
             let document = html_document(&body, markdown, &contents, theme, target);
             (document.into_bytes(), notes)
@@ -393,11 +430,13 @@ pub fn write_file(target: &Path, document: &[u8]) -> Result<(), String> {
     })
 }
 
-/// The page as a Word or OpenDocument document, with its pictures got by `download`.
+/// The page as a Word or OpenDocument document, with its pictures got by `download`, and its
+/// diagrams as PNG pictures.
 fn convert(
     pandoc: &Pandoc,
     format: ExportFormat,
     markdown: &str,
+    diagrams: &Diagrams,
     download: impl Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<(Vec<u8>, Notes), String> {
     let folder = Folder::new().map_err(|error| format!("No room to work in: {error}"))?;
@@ -427,6 +466,19 @@ fn convert(
             Err(reason) => notes.push(format!("{address} is a link instead: {reason}.")),
         }
     }
+    notes.extend(diagrams.notes.iter().cloned());
+    let mut drawn = HashMap::new();
+    for (source, drawing) in &diagrams.drawn {
+        let Some(png) = &drawing.png else { continue };
+        let name = format!("diagram{}.png", drawn.len() + 1);
+        write(&name, png)?;
+        let file = DiagramFile {
+            name,
+            size: Some(fit(drawing.size, DIAGRAM_HEIGHT)),
+            alt: drawing.alt.clone(),
+        };
+        drawn.insert(source.clone(), file);
+    }
 
     let mut arguments: Vec<String> = ["--from=json", "--sandbox", "--output=-"]
         .map(String::from)
@@ -440,9 +492,10 @@ fn convert(
     // The sandbox holds only the files named in options. Fonts for an e-book, which a Word or
     // OpenDocument document takes no notice of, are the option for any number of them.
     let names = files.values().map(|file| &file.name);
+    let names = names.chain(drawn.values().map(|file| &file.name));
     arguments.extend(names.map(|name| format!("--epub-embed-font={name}")));
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let json = to_pandoc(markdown, format, &files).to_string();
+    let json = to_pandoc(markdown, format, &files, &drawn).to_string();
     let output = run(
         &pandoc.path,
         &arguments,
@@ -459,11 +512,13 @@ fn convert(
 }
 
 /// What is in the page as HTML, with its pictures, got by `download`, in it. Those that cannot be
-/// are loaded from their addresses when the page is read, or are links in a PDF.
+/// are loaded from their addresses when the page is read, or are links in a PDF. Its diagrams are
+/// in it as SVG, at their own size or as wide as the page (as PNG in a PDF: see `convert_html`).
 fn convert_html(
     pandoc: &Pandoc,
     format: ExportFormat,
     markdown: &str,
+    diagrams: &Diagrams,
     download: impl Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<(String, Notes), String> {
     let mut notes = Notes::new();
@@ -488,6 +543,33 @@ fn convert_html(
         };
         files.insert(address, PictureFile { name, size: None });
     }
+    notes.extend(diagrams.notes.iter().cloned());
+    let drawn: HashMap<String, DiagramFile> = diagrams
+        .drawn
+        .iter()
+        .map(|(source, drawing)| {
+            // A PDF has the PNG, shown at the size the SVG would be: from SVG, the diagram's
+            // labels would be printed as text inside its Figure, which PDF/UA checkers reject.
+            let png = drawing
+                .png
+                .as_deref()
+                .filter(|_| format == ExportFormat::Pdf)
+                .and_then(crate::html::picture_address);
+            let file = match png {
+                Some(name) => DiagramFile {
+                    name,
+                    size: Some(fit(drawing.size, DIAGRAM_HEIGHT)),
+                    alt: drawing.alt.clone(),
+                },
+                None => DiagramFile {
+                    name: crate::html::svg_address(&drawing.svg),
+                    size: None,
+                    alt: drawing.alt.clone(),
+                },
+            };
+            (source.clone(), file)
+        })
+        .collect();
     // The first version known to have the newer name; it warns about the older one.
     let math = if is_at_least(&pandoc.version, &[3, 14]) {
         "--math-method=mathml"
@@ -503,7 +585,7 @@ fn convert_html(
         "--email-obfuscation=none",
         "--output=-",
     ];
-    let json = to_pandoc(markdown, format, &files).to_string();
+    let json = to_pandoc(markdown, format, &files, &drawn).to_string();
     let output = run(
         &pandoc.path,
         &arguments,
@@ -579,12 +661,19 @@ fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 /// The size to show a picture at: as in the editor, its own, if it fits the width of the page
 /// and is no higher than 320px.
-fn shown_size((width, height): (u32, u32)) -> (u32, u32) {
+fn shown_size(size: (u32, u32)) -> (u32, u32) {
+    fit(size, 320)
+}
+
+/// The highest a diagram is shown: letter paper less the margins.
+const DIAGRAM_HEIGHT: u32 = 880;
+
+/// A size made smaller, if need be, to fit the width of the page and `max_height`.
+fn fit((width, height): (u32, u32), max_height: u32) -> (u32, u32) {
     /// Letter paper less the margins.
     const MAX_WIDTH: f64 = 688.0;
-    const MAX_HEIGHT: f64 = 320.0;
-    let (width, height) = (f64::from(width), f64::from(height));
-    let scale = (MAX_WIDTH / width).min(MAX_HEIGHT / height).min(1.0);
+    let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    let scale = (MAX_WIDTH / width).min(f64::from(max_height) / height).min(1.0);
     let scaled = |length: f64| (length * scale).round().max(1.0) as u32;
     (scaled(width), scaled(height))
 }
@@ -804,7 +893,7 @@ mod tests {
             let path = sample.unwrap().path();
             let markdown = std::fs::read_to_string(&path).unwrap();
             let (document, _) =
-                convert(&pandoc, ExportFormat::Word, &markdown, |_| Ok(png.to_vec())).expect("export");
+                convert(&pandoc, ExportFormat::Word, &markdown, &Diagrams::default(), |_| Ok(png.to_vec())).expect("export");
             let source = work.0.join(path.with_extension("docx").file_name().unwrap());
             std::fs::write(&source, document).unwrap();
             let import = import(&pandoc, &source).expect("import");
@@ -841,9 +930,9 @@ mod tests {
             let path = sample.unwrap().path();
             let markdown = std::fs::read_to_string(&path).unwrap();
             let (document, notes) =
-                convert(&pandoc, ExportFormat::Word, &markdown, |_| Ok(png.to_vec())).expect("export");
+                convert(&pandoc, ExportFormat::Word, &markdown, &Diagrams::default(), |_| Ok(png.to_vec())).expect("export");
             assert!(notes.is_empty(), "{}: {notes:?}", path.display());
-            let (odt, notes) = convert(&pandoc, ExportFormat::OpenDocument, &markdown, |_| {
+            let (odt, notes) = convert(&pandoc, ExportFormat::OpenDocument, &markdown, &Diagrams::default(), |_| {
                 Ok(png.to_vec())
             })
             .expect("OpenDocument");
@@ -856,7 +945,7 @@ mod tests {
                 std::fs::write(&target, document).unwrap();
                 std::fs::write(target.with_extension("odt"), &odt).unwrap();
                 let html =
-                    convert_html(&pandoc, ExportFormat::Html, &markdown, |_| Ok(png.to_vec())).expect("HTML");
+                    convert_html(&pandoc, ExportFormat::Html, &markdown, &Diagrams::default(), |_| Ok(png.to_vec())).expect("HTML");
                 assert!(html.1.is_empty(), "{:?}", html.1);
                 let contents = places(&markdown);
                 for place in &contents {
@@ -870,24 +959,71 @@ mod tests {
         // A picture that cannot be had is a link, and the rest is exported.
         let source = "![a](https://x/a.png)\n\nText";
         let (_, notes) =
-            convert(&pandoc, ExportFormat::Word, source, |_| Err("gone".into())).expect("export");
+            convert(&pandoc, ExportFormat::Word, source, &Diagrams::default(), |_| Err("gone".into())).expect("export");
         assert_eq!(notes, ["https://x/a.png is a link instead: gone."]);
         let (html, notes) =
-            convert_html(&pandoc, ExportFormat::Pdf, source, |_| Err("gone".into())).expect("HTML");
+            convert_html(&pandoc, ExportFormat::Pdf, source, &Diagrams::default(), |_| Err("gone".into())).expect("HTML");
         assert!(!html.contains("<img") && html.contains("href=\"https://x/a.png\""), "{html}");
         assert_eq!(notes, ["https://x/a.png is a link instead: gone."]);
         let (html, notes) =
-            convert_html(&pandoc, ExportFormat::Html, source, |_| Err("gone".into())).expect("HTML");
+            convert_html(&pandoc, ExportFormat::Html, source, &Diagrams::default(), |_| Err("gone".into())).expect("HTML");
         assert!(html.contains("<img src=\"https://x/a.png\" alt=\"a\""), "{html}");
         assert_eq!(notes.len(), 1);
         // What is in the page stays text, and all that can be told apart is.
         let source = "# T\n\n- [x] <script>a</script>\n\n==h== $x^2$\n\n<div onclick=\"a\">b</div>\n";
         let (html, notes) =
-            convert_html(&pandoc, ExportFormat::Html, source, |_| Err(String::new())).expect("HTML");
+            convert_html(&pandoc, ExportFormat::Html, source, &Diagrams::default(), |_| Err(String::new())).expect("HTML");
         assert!(notes.is_empty(), "{notes:?}");
         assert!(!html.contains("<script") && !html.contains("<div"), "{html}");
         for part in ["<h1 id=\"t\">", "type=\"checkbox\" checked", "<mark>h</mark>", "<math "] {
             assert!(html.contains(part), "{part}: {html}");
         }
+    }
+
+    /// A drawn diagram is a picture: a PNG in a Word document or a PDF, SVG in HTML. One that was not drawn
+    /// stays code, with its note. Needs Pandoc, as above.
+    #[test]
+    #[ignore = "needs Pandoc"]
+    fn diagrams_are_pictures() {
+        let chosen = std::env::var_os("KB_PANDOC").map(PathBuf::from);
+        let pandoc = find(chosen.as_deref()).expect("Pandoc");
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\
+            \0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+        let source = "```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nbroken\n```\n";
+        let drawing = Drawing {
+            svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1376\" height=\"100\"/>".into(),
+            png: Some(png.to_vec()),
+            size: (1376, 100),
+            alt: "Flowchart diagram".into(),
+        };
+        let diagrams = Diagrams {
+            drawn: HashMap::from([("flowchart LR\n  A --> B\n".into(), drawing)]),
+            notes: vec!["Diagram 2 is its source instead of a drawing: no.".into()],
+        };
+        let (docx, notes) =
+            convert(&pandoc, ExportFormat::Word, source, &diagrams, |_| Err(String::new())).expect("export");
+        assert_eq!(notes, diagrams.notes);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+        let mut document = String::new();
+        zip.by_name("word/document.xml").unwrap().read_to_string(&mut document).unwrap();
+        assert!(document.contains("descr=\"Flowchart diagram\""), "{document}");
+        // As wide as the page (Pandoc fits it to the reference document's), and as high for that.
+        let length = |key: &str| -> f64 {
+            let at = document.find(&format!("{key}=\"")).unwrap() + key.len() + 2;
+            document[at..].split('"').next().unwrap().parse().unwrap()
+        };
+        assert!((length("cx") / length("cy") - 13.76).abs() < 0.01, "{document}");
+        assert!(document.contains(">broken<"), "{document}");
+        assert!(zip.file_names().any(|name| name.is_ok_and(|name| name.ends_with(".png"))));
+        let (html, _) =
+            convert_html(&pandoc, ExportFormat::Html, source, &diagrams, |_| Err(String::new())).expect("HTML");
+        assert!(html.contains("src=\"data:image/svg+xml;base64,"), "{html}");
+        assert!(html.contains("class=\"diagram\"") && html.contains("alt=\"Flowchart diagram\""), "{html}");
+        assert!(html.contains("<code>broken</code>"), "{html}");
+        // For a PDF, the PNG, at the SVG's size fitted to the page.
+        let (html, _) =
+            convert_html(&pandoc, ExportFormat::Pdf, source, &diagrams, |_| Err(String::new())).expect("PDF");
+        assert!(html.contains("src=\"data:image/png;base64,") && !html.contains("image/svg+xml"), "{html}");
+        assert!(html.contains("width=\"688\" height=\"50\""), "{html}");
     }
 }

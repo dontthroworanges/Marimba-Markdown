@@ -15,6 +15,8 @@ impl Editor {
         let custom = StackPanel::new().spacing(4.0).children((
             section("Custom properties"),
             self.custom_properties(context),
+            section("Properties Template"),
+            self.template_card(context),
             section("Dictionary"),
             self.dictionary_card(context),
             section("Theme"),
@@ -193,6 +195,120 @@ impl Editor {
                         )),
                 )),
                 note,
+            )),
+        )
+    }
+
+    /// A property template to apply, chosen from the user's templates, and the one last applied.
+    fn template_card(&self, context: &mut ViewContext<Self>) -> View {
+        let source = self.mode == Mode::Source;
+        let names: Vec<String> = self
+            .property_templates
+            .templates
+            .iter()
+            .map(|template| template.name.clone())
+            .collect();
+        let chosen = self.document_template();
+        let note: View = if source {
+            description(
+                "In the Markdown view, edit properties in the front matter, where \
+                 MarimbaMarkdownPropTemplate: names the template applied. Switch back to \
+                 Visual to apply a template here.",
+            )
+        } else if names.is_empty() {
+            description("You have no property templates yet. Make one in Property Templates.")
+        } else if self.template_draft_changed()
+            && chosen.as_ref().is_some_and(|(template, _)| {
+                self.property_templates.active().map(|t| &t.name) == Some(&template.name)
+            })
+        {
+            description(
+                "This template has changes in Property Templates that are not saved yet. Apply \
+                 uses the template as last saved.",
+            )
+        } else {
+            match &chosen {
+                Some((_, Some(problem))) => description(&format!(
+                    "This template can't be applied: {problem} Fix it in Property Templates."
+                )),
+                Some((template, None)) => {
+                    let keys = template.keys();
+                    description(&if keys.is_empty() {
+                        "This template has no properties yet.".to_string()
+                    } else {
+                        format!("Sets {}.", keys.join(", "))
+                    })
+                }
+                None => View::empty(),
+            }
+        };
+        let can_apply = !source
+            && chosen.is_some_and(|(template, problem)| {
+                problem.is_none() && !template.keys().is_empty()
+            });
+        let chooser: View = if names.is_empty() {
+            ComboBox::new()
+                .items_source(["No templates".to_string()])
+                .selected_index(Some(0))
+                .is_enabled(false)
+                .width(260.0)
+                .into()
+        } else {
+            ComboBox::new()
+                .items_source(names)
+                .selected_index(self.document_template_index())
+                .placeholder_text("Select a template…")
+                .is_enabled(!source)
+                .on_selection_changed(context.callback(Msg::DocumentTemplate))
+                .width(260.0)
+                .into()
+        };
+        // Which template was applied, if any: in the visual editor, where it is up to date.
+        let applied: View = if source {
+            View::empty()
+        } else {
+            let text = match self.applied_template() {
+                Some((name, true)) => format!("Applied to this document: {name}"),
+                Some((name, false)) => {
+                    format!("Applied to this document: {name} (no longer in your templates)")
+                }
+                None => "No template has been applied to this document.".to_string(),
+            };
+            TextBlock::new().text(text).text_wrapping(TextWrapping::Wrap).into()
+        };
+        card_border().content(
+            StackPanel::new().spacing(12.0).children((
+                description(
+                    "Choose a template and select Apply to add its properties to this document. \
+                     Properties the document already has take the template's values, unless \
+                     the template leaves a value empty. The document's other properties stay \
+                     as they are. Save the document to keep the changes.",
+                ),
+                description(
+                    "The name of the template applied is stored in the document itself, in a \
+                     custom property named \"MarimbaMarkdownPropTemplate\". It is not shown \
+                     with the other properties, and is not included in exports.",
+                ),
+                applied,
+                StackPanel::new().spacing(4.0).children((
+                    TextBlock::new().text("Property template"),
+                    StackPanel::new()
+                        .orientation(Orientation::Horizontal)
+                        .spacing(8.0)
+                        .children((
+                            chooser,
+                            Button::new()
+                                .is_enabled(can_apply)
+                                .on_click(context.message(Msg::ApplyDocumentTemplate))
+                                .content("Apply"),
+                        )),
+                )),
+                note,
+                HyperlinkButton::new()
+                    .on_click(context.message(Msg::SettingsCategory(Some(TEMPLATES_TAG.into()))))
+                    // Line the link's text up with the text above.
+                    .margin(Thickness::new(-11.0, -4.0, 0.0, 0.0))
+                    .content("Manage templates in Property Templates"),
             )),
         )
     }

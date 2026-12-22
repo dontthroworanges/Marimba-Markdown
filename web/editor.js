@@ -20,11 +20,18 @@
 //   replaceAll {text}             replace every match of the last `find`
 //   setSource {markdown}          change the Markdown view's text, as one edit to undo
 //   saved · focus
+//   clipboard {name}              take the cursor back from the ribbon, and reply clipboard {name}:
+//                                 the app then runs the browser's cut, copy, paste or
+//                                 pasteAndMatchStyle here (`Page::editing_command`)
 //   watchUse {on}                 send `used` at the next click or key in the page
 //   menu {id}                     reply menu {id, styles, kind, level}: whether the right-click
 //                                 menu can offer styles, and the style in use
+//   diagrams {id, sources, png}   reply {id, diagrams}: the Mermaid diagrams with these sources
+//                                 drawn for an export (see `exportDiagrams`)
+//   command {name: 'diagram', action: 'edit' | 'remove'}   the Diagram tab, for the selected
+//                                 diagram (`state` has diagram: true while one is selected)
 // To the app
-//   ready · changed · used · respell · idle {outline | source, words} · state {...} · reply {...} · matches {...} · menu {...}
+//   ready · changed · used · respell · idle {outline | source, words} · state {...} · reply {...} · matches {...} · menu {...} · clipboard {name}
 //   shortcut {name} · wheel {delta} · openUrl {href} · editMedia {pos, attributes} · log {text}
 
 import {
@@ -299,28 +306,420 @@ const Media = Node.create({
   },
 });
 
-/** Code blocks on a card, with their language (a Mermaid diagram when it is `mermaid`). */
+// ---------------------------------------------------------------- Mermaid diagrams
+
+/** Mermaid (web/vendor/mermaid.js, from tools/mermaid.ps1) is big, so it is loaded the first time
+ * the page has a diagram to draw. It sets `window.mermaid`. */
+let mermaidLoading = null;
+function loadMermaid() {
+  mermaidLoading ??= new Promise((resolve, reject) => {
+    const script = element('script');
+    script.src = 'vendor/mermaid.js';
+    script.charset = 'utf-8';
+    script.onload = () => (window.mermaid ? resolve(window.mermaid) : reject(new Error('Mermaid did not start')));
+    script.onerror = () => reject(new Error('Mermaid could not be loaded'));
+    document.head.append(script);
+  }).catch((error) => {
+    mermaidLoading = null;
+    throw error;
+  });
+  return mermaidLoading;
+}
+
+/** The previews on the page, redrawn when the page's background changes. */
+const diagrams = new Set();
+let diagramCount = 0;
+/** The theme Mermaid was last set up with. */
+let diagramTheme = null;
+/** Diagrams are drawn one at a time, as Mermaid's settings are shared. */
+let drawing = Promise.resolve();
+
+/** Draws `text` with Mermaid, in the page's colors unless `theme` is given: Mermaid's drawing
+ * ({svg, width, height, diagramType}), or a thrown error that says what is wrong with it. */
+function drawDiagram(text, theme = settings.darkPage ? 'dark' : 'default') {
+  const turn = drawing.then(async () => {
+    const mermaid = await loadMermaid();
+    if (theme !== diagramTheme) {
+      // `stricter`: no links or scripts in a diagram; it is only a picture of the source.
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'stricter', theme });
+      diagramTheme = theme;
+    }
+    return mermaid.render(`diagram-${++diagramCount}`, text);
+  });
+  drawing = turn.catch(() => {});
+  return turn;
+}
+
+/** The page's diagrams for an export (`diagrams` from the app), in light colors as on paper,
+ * whatever the page shows: for each source, {svg, width, height, alt, png?} or {problem}. The
+ * SVG is as wide and high as the drawing, in pixels; the PNG (base64), for Word or a PDF, is
+ * `png` times that (or twice, if `png` is only true). */
+async function exportDiagrams(sources, png) {
+  const drawn = [];
+  for (const text of sources) {
+    try {
+      drawn.push(await diagramForExport(await drawDiagram(text, 'default'), png));
+    } catch (error) {
+      drawn.push({ problem: diagramProblem(error) });
+    }
+  }
+  return drawn;
+}
+
+async function diagramForExport(drawing, png) {
+  const svg = new DOMParser().parseFromString(drawing.svg, 'image/svg+xml').documentElement;
+  if (svg.localName !== 'svg') throw new Error('Mermaid did not draw a picture');
+  const box = svg.viewBox?.baseVal;
+  const width = Math.ceil(drawing.width > 0 ? drawing.width : box?.width || 0);
+  const height = Math.ceil(drawing.height > 0 ? drawing.height : box?.height || 0);
+  if (!(width > 0 && height > 0)) throw new Error('the drawing has no size');
+  // Its own size, not the page's width (Mermaid sizes it for a page that has CSS).
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(height));
+  svg.style.removeProperty('max-width');
+  // Its accTitle and accDescr, or else what kind of diagram it is.
+  const said = ['title', 'desc'].map((name) => svg.querySelector(`:scope > ${name}`)?.textContent.trim());
+  const alt = said.filter(Boolean).join('. ') || diagramKind(drawing.diagramType);
+  const text = new XMLSerializer().serializeToString(svg);
+  const result = { svg: text, width, height, alt };
+  if (png) result.png = await pngOf(text, width, height, typeof png === 'number' ? png : 2);
+  return result;
+}
+
+/** What kind of diagram Mermaid says it drew (`flowchart-v2`, `stateDiagram`, `er`), in words:
+ * "Flowchart", "State diagram", "Entity relationship diagram". */
+function diagramKind(type) {
+  const plain = String(type || '').replace(/-v\d+$/i, '').replace(/-?diagram$/i, '');
+  if (!plain) return 'A diagram';
+  const named = { er: 'entity relationship', c4: 'C4', xychart: 'XY chart', pie: 'pie chart', gantt: 'Gantt chart' };
+  const words = named[plain.toLowerCase()]
+    || plain.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
+  const name = words[0].toUpperCase() + words.slice(1);
+  return /(chart|graph|map|line)$/i.test(name) ? name : `${name} diagram`;
+}
+
+/** The selected diagram (or the one in the panel), to export alone (`diagram` from the app): as
+ * `diagramForExport` draws it, with `png` and `jpeg` pictures at those times its size, if asked
+ * for, and its SVG for programs other than browsers if `portable` (see `withStylesWritten`); or
+ * {problem}. */
+async function exportSelectedDiagram(png, jpeg, portable) {
+  const pos = selectedDiagram() ?? (diagramPanel.isOpen ? diagramPanel.pos : null);
+  const node = pos === null ? null : editor?.state.doc.nodeAt(pos);
+  if (!isDiagram(node)) return { problem: 'No diagram is selected.' };
+  try {
+    const drawn = await diagramForExport(await drawDiagram(node.textContent, 'default'), png);
+    if (jpeg) drawn.jpeg = await pngOf(drawn.svg, drawn.width, drawn.height, jpeg, 'image/jpeg');
+    if (portable) drawn.svg = withStylesWritten(drawn.svg);
+    return drawn;
+  } catch (error) {
+    return { problem: diagramProblem(error) };
+  }
+}
+
+/** An SVG drawing as programs other than browsers can show it, such as Word, with its look
+ * written on its elements as plain attributes. Mermaid colors its shapes and lines with CSS: custom
+ * properties (`fill="var(--_mb)"`, set in the drawing's `style`), colors worked out with
+ * `color(from …)`, and any style sheet, none of which Word reads. It drew the shapes black and
+ * the lines not at all. The drawing is put in the page for a moment, out of sight, so that the
+ * browser works out each element's look; that is then written as attributes, the colors as
+ * #rrggbb, and the CSS left out. Drop shadows (`filter`) are left out too. */
+function withStylesWritten(svgText) {
+  const inherited = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity',
+    'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'font-family', 'font-size',
+    'font-weight', 'font-style', 'text-anchor', 'dominant-baseline'];
+  const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
+  const holder = element('div');
+  holder.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none';
+  const svg = document.importNode(parsed, true);
+  holder.append(svg);
+  document.body.append(holder);
+  try {
+    const parts = [svg, ...svg.querySelectorAll('*')]
+      .filter((part) => !['style', 'title', 'desc'].includes(part.localName));
+    // Every look first: writing one changes those of the parts inside it.
+    const looks = new Map();
+    for (const part of parts) {
+      const look = getComputedStyle(part);
+      const values = {};
+      for (const property of [...inherited, 'opacity', 'display']) {
+        values[property] = look.getPropertyValue(property).trim();
+      }
+      looks.set(part, values);
+    }
+    for (const part of parts) {
+      const look = looks.get(part);
+      if (look.display === 'none' && !part.closest('defs')) {
+        part.remove();
+        continue;
+      }
+      const parent = looks.get(part.parentElement);
+      for (const property of inherited) {
+        // What a part has from the one it is in need not be written again.
+        if (parent && parent[property] === look[property] && !part.hasAttribute(property)) continue;
+        const value = plainValue(property, look[property]);
+        if (value) part.setAttribute(property, value);
+        else part.removeAttribute(property);
+      }
+      if (look.opacity && look.opacity !== '1') part.setAttribute('opacity', look.opacity);
+      else part.removeAttribute('opacity');
+      part.removeAttribute('style');
+      part.removeAttribute('filter');
+      for (const { name, value } of [...part.attributes]) {
+        if (value.includes('var(')) part.removeAttribute(name);
+      }
+    }
+    for (const sheet of svg.querySelectorAll('style')) sheet.remove();
+    return new XMLSerializer().serializeToString(svg);
+  } finally {
+    holder.remove();
+  }
+}
+
+/** A computed CSS value as an SVG attribute that any program reads: a color as #rrggbb (or
+ * none), a reference as url(#id), a length without px. Empty if there is nothing to write. */
+function plainValue(property, value) {
+  if (!value) return '';
+  if (property === 'fill' || property === 'stroke') {
+    if (value === 'none' || value.startsWith('url(')) return value.replace(/["']/g, '');
+    return plainColor(value);
+  }
+  return value.replace(/(\d)px\b/g, '$1').replace(/"/g, "'");
+}
+
+/** Any CSS color as #rrggbb, by painting it: `color(srgb …)` and the like included, which only
+ * browsers read. A see-through color is none. */
+const plainColor = (() => {
+  const known = new Map();
+  let context = null;
+  return (value) => {
+    if (known.has(value)) return known.get(value);
+    context ??= Object.assign(element('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = '#000000';
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    const hex = a === 0 ? 'none' : `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+    known.set(value, hex);
+    return hex;
+  };
+})();
+
+/** An SVG drawn on white at `wanted` times its size (less, if that would be more than 8192
+ * pixels across), as a PNG (or the `type` given, such as a JPEG) in base64. */
+async function pngOf(svg, width, height, wanted, type = 'image/png') {
+  const scale = Math.max(1, Math.min(wanted, 8192 / Math.max(width, height)));
+  const address = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const picture = new Image();
+    picture.src = address;
+    await picture.decode();
+    const canvas = element('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL(type, 0.92);
+    return data.slice(data.indexOf(',') + 1);
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+}
+
+/** A diagram's problem, in a line: where it is and what it is. */
+function diagramProblem(error) {
+  const message = error?.shortMessage || error?.message || String(error);
+  return error?.line ? `Line ${error.line}: ${message}` : message;
+}
+
+/** The live picture under a Mermaid code block. It is drawn a moment after typing stops; while
+ * the source has a mistake the last good picture stays, faded, with the problem under it. It is
+ * no part of the document: nothing in it is saved, undone or sent to the app. */
+function diagramPreview(onKind = () => {}) {
+  const dom = element('div', 'diagram');
+  dom.contentEditable = 'false';
+  const picture = element('div', 'diagram-picture');
+  const problem = element('div', 'diagram-problem');
+  problem.hidden = true;
+  dom.append(picture, problem);
+  let text = '';
+  let drawn = null;
+  let timer = 0;
+  let latest = 0;
+  async function draw() {
+    clearTimeout(timer);
+    const key = `${settings.darkPage}\n${text}`;
+    if (key === drawn) return;
+    const mine = ++latest;
+    if (!text.trim()) {
+      picture.replaceChildren();
+      problem.textContent = 'This diagram is empty. Use Edit diagram to make it.';
+      problem.classList.add('empty');
+      problem.hidden = false;
+      onKind('Diagram');
+      drawn = key;
+      return;
+    }
+    try {
+      const { svg, diagramType } = await drawDiagram(text);
+      if (mine !== latest) return;
+      picture.innerHTML = svg;
+      picture.classList.remove('stale');
+      problem.hidden = true;
+      onKind(diagramKind(diagramType));
+      drawn = key;
+    } catch (error) {
+      if (mine !== latest) return;
+      picture.classList.toggle('stale', picture.childElementCount > 0);
+      problem.classList.remove('empty');
+      problem.textContent = `The diagram has a mistake. ${diagramProblem(error)}`;
+      problem.hidden = false;
+      drawn = null;
+    }
+  }
+  const preview = {
+    dom,
+    /** Shows `next`: at once when the page is first drawn, else once typing stops (sooner while
+     * the diagram panel is open, so the drawing follows the form). */
+    show(next, now) {
+      if (next === text && drawn !== null) return;
+      text = next;
+      clearTimeout(timer);
+      if (now) draw();
+      else timer = setTimeout(draw, diagramPanel.isOpen ? 120 : 350);
+    },
+    redraw: draw,
+    destroy() {
+      clearTimeout(timer);
+      latest++;
+      diagrams.delete(preview);
+    },
+  };
+  diagrams.add(preview);
+  return preview;
+}
+
+/** Redraws the diagrams in the page's colors, after the background changes. (A preview already
+ * drawn in them is left as it is.) */
+let diagramsDark = false;
+function redrawDiagrams() {
+  if (diagramsDark === !!settings.darkPage) return;
+  diagramsDark = !!settings.darkPage;
+  for (const preview of diagrams) preview.redraw();
+}
+
+/** Code blocks on a card, with their language. A Mermaid diagram (language `mermaid`) is shown
+ * drawn, without its source: it is selected as a whole, like a picture, and changed in the
+ * diagram panel (`diagramPanel`), or in the Markdown view. */
+const isMermaid = (language) => (language || '').trim().toLowerCase() === 'mermaid';
+const isDiagram = (node) => node?.type.name === 'codeBlock' && isMermaid(node.attrs.language);
+
+/** The diagram selected, or that the cursor is in: its position, or null. */
+function selectedDiagram(state = editor?.state) {
+  if (!state) return null;
+  const { selection } = state;
+  if (selection instanceof NodeSelection) return isDiagram(selection.node) ? selection.from : null;
+  const { $from, $to } = selection;
+  if ($from.depth > 0 && isDiagram($from.parent) && $from.sameParent($to)) return $from.before();
+  return null;
+}
+
+function selectDiagram(view, pos) {
+  if (typeof pos !== 'number') return;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  view.focus();
+}
+
+/** A diagram's card: what kind it is, Edit diagram, and the drawing. Its source is in the
+ * document, in a `pre` that is never shown. */
+function diagramView({ node, getPos, editor }) {
+  const dom = element('div', 'card code-card diagram-card');
+  const edit = element('button', 'edit', 'Edit diagram');
+  edit.title = 'Change the diagram in a form (or double-click it)';
+  edit.addEventListener('mousedown', (event) => event.preventDefault());
+  edit.addEventListener('click', () => diagramPanel.open(getPos()));
+  const header = cardHeader('Diagram', 'Remove diagram', () => removeNode(editor, getPos), edit);
+  const title = header.querySelector('.title');
+  const pre = element('pre');
+  const code = element('code');
+  pre.append(code);
+  const preview = diagramPreview((kind) => { title.textContent = kind; });
+  dom.append(header, pre, preview.dom);
+  preview.show(node.textContent, true);
+  // A click anywhere on the card, its frame and header too, selects it (then Enter, or the
+  // Diagram tab, edits it); a double-click edits it. Not on its buttons, which do their own.
+  const onButton = (event) => !!event.target.closest?.('button');
+  dom.addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || onButton(event)) return;
+    event.preventDefault();
+    selectDiagram(editor.view, getPos());
+  });
+  dom.addEventListener('dblclick', (event) => {
+    if (!onButton(event)) diagramPanel.open(getPos());
+  });
+  return {
+    dom,
+    contentDOM: code,
+    update(updated) {
+      if (!isDiagram(updated)) return false;
+      preview.show(updated.textContent, false);
+      return true;
+    },
+    destroy() {
+      preview.destroy();
+    },
+    // The card is the diagram's, not the editor's: only its hidden source is text.
+    stopEvent: (event) => !code.contains(event.target),
+    ignoreMutation: (mutation) => !code.contains(mutation.target),
+  };
+}
+
+/** A diagram is selected whole: the cursor never stops in its hidden source. */
+const diagramSelectionKey = new PluginKey('diagramSelection');
+const diagramSelection = new Plugin({
+  key: diagramSelectionKey,
+  appendTransaction: (_transactions, _old, state) => {
+    const { selection } = state;
+    if (selection instanceof NodeSelection) return null;
+    const pos = selectedDiagram(state);
+    return pos === null ? null : state.tr.setSelection(NodeSelection.create(state.doc, pos));
+  },
+});
+
 const KbCodeBlock = CodeBlock.extend({
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() || []), diagramSelection];
+  },
+  addKeyboardShortcuts() {
+    const parent = this.parent?.() || {};
+    return {
+      ...parent,
+      // Enter on a selected diagram edits it.
+      Enter: (props) => {
+        const pos = selectedDiagram(this.editor.state);
+        if (pos !== null) {
+          diagramPanel.open(pos);
+          return true;
+        }
+        return parent.Enter ? parent.Enter(props) : false;
+      },
+    };
+  },
   addNodeView() {
-    return ({ node, getPos, editor }) => {
+    return (props) => {
+      if (isDiagram(props.node)) return diagramView(props);
+      const { node, getPos, editor } = props;
       const dom = element('div', 'card code-card');
       const language = element('input');
       language.placeholder = 'Language (optional)';
       language.spellcheck = false;
       language.value = node.attrs.language || '';
-      const note = element('span', 'note');
-      const header = cardHeader('', 'Remove code block', () => removeNode(editor, getPos), language);
+      const header = cardHeader('Code block', 'Remove code block', () => removeNode(editor, getPos), language);
       header.querySelector('.title').after(language);
-      language.after(note);
-      const title = header.querySelector('.title');
-      const label = (value) => {
-        const mermaid = value.trim().toLowerCase() === 'mermaid';
-        title.textContent = mermaid ? 'Mermaid diagram' : 'Code block';
-        note.textContent = mermaid ? 'Renders as a diagram in SharePoint' : '';
-      };
-      label(language.value);
+      language.after(element('span', 'note'));
       language.addEventListener('input', () => {
-        label(language.value);
         setAttrs(editor, getPos, { language: language.value.trim() || null });
       });
       const pre = element('pre');
@@ -331,11 +730,11 @@ const KbCodeBlock = CodeBlock.extend({
         dom,
         contentDOM: code,
         update(updated) {
-          if (updated.type.name !== 'codeBlock') return false;
+          // A diagram has a card of its own.
+          if (updated.type.name !== 'codeBlock' || isDiagram(updated)) return false;
           const value = updated.attrs.language || '';
           if (document.activeElement !== language && language.value !== value) {
             language.value = value;
-            label(value);
           }
           return true;
         },
@@ -562,6 +961,7 @@ function saved(id) {
 /** A fresh editor for each document, so undo starts empty. `changed`: it differs from the saved
  * file already (the Markdown view's changes, shown in the visual view). */
 function open(doc, changed = false) {
+  diagramPanel.close({ restore: false });
   editor?.destroy();
   dirty = changed;
   reachRoom = false;
@@ -598,6 +998,7 @@ function open(doc, changed = false) {
     onSelectionUpdate: () => reportState(),
     onTransaction: ({ transaction }) => {
       if (transaction.docChanged) afterEdit();
+      diagramPanel.follow(transaction);
       reportState();
       placeTableTools();
     },
@@ -622,6 +1023,8 @@ function applySettings() {
     if (name.startsWith('--')) root.style.setProperty(name, value);
   }
   root.classList.toggle('dark-page', !!settings.darkPage);
+  redrawDiagrams();
+  diagramPanel.applyLook();
   // Scroll bars (and checkboxes) in the app's theme, not Windows'.
   root.style.colorScheme = settings.windowDark ? 'dark' : 'light';
   // Outlines on the page follow the Windows accent.
@@ -636,10 +1039,19 @@ function applySettings() {
   }
 }
 
-/** The page's width: as wide as the window leaves room for, between 320 and 900 pixels at
- * 100% and that times the zoom (it keeps its line breaks), or the whole room for Page Width. */
+/** What scrolls the page: the window, or, while the diagram panel is open, the body, which is
+ * the room left of the panel (so the page's scroll bar is beside the panel, not past it). */
+function scroller() {
+  return document.documentElement.classList.contains('diagram-editing')
+    ? document.body
+    : document.scrollingElement;
+}
+
+/** The page's width: as wide as the window (or the room beside the diagram panel) leaves room
+ * for, between 320 and 900 pixels at 100% and that times the zoom (it keeps its line breaks),
+ * or the whole room for Page Width. */
 function layoutPage() {
-  const room = document.documentElement.clientWidth - 48;
+  const room = scroller().clientWidth - 48;
   const zoom = settings.fit ? 1 : settings.zoom;
   const base = settings.fit ? Math.max(room, 320) : Math.min(Math.max(room, 320), 900);
   page.style.width = `${base * zoom}px`;
@@ -708,6 +1120,8 @@ function visualState() {
     heading: headingAt(from),
     table: tableState(),
     link: linkState(),
+    // A diagram is selected: the Diagram tab shows.
+    diagram: selectedDiagram(state) !== null,
   };
 }
 
@@ -773,6 +1187,240 @@ function linkCommand(command) {
     default: return false;
   }
 }
+
+/** The Diagram tab's commands (see `DiagramCommand` in src/app/mod.rs), for the selected
+ * diagram, or the one in the panel. */
+function diagramCommand(command) {
+  const pos = selectedDiagram() ?? (diagramPanel.isOpen ? diagramPanel.pos : null);
+  if (pos === null) return false;
+  switch (command.action) {
+    case 'edit':
+      diagramPanel.open(pos);
+      return true;
+    case 'remove':
+      diagramPanel.close({ restore: false });
+      return editor.chain().focus().command(({ tr }) => {
+        const node = tr.doc.nodeAt(pos);
+        if (!isDiagram(node)) return false;
+        tr.delete(pos, pos + node.nodeSize);
+        return true;
+      }).run();
+    default: return false;
+  }
+}
+
+// ---------------------------------------------------------------- the diagram panel
+
+/** The diagram form (web/diagram/form.js, as in Diagram Lab) in a panel at the right of the
+ * window, for one diagram in the document. The page narrows to the room beside it, so nothing
+ * is under it. Each change made in the form is an edit to that diagram's source in the
+ * document, and the diagram on the page is redrawn from it, so the panel and the document
+ * never differ. The page can still be used while it is open: selecting another diagram brings
+ * that one into the panel. Done or Escape closes it. */
+const diagramPanel = (() => {
+  const panel = document.getElementById('diagram-panel');
+  const body = document.getElementById('diagram-panel-body');
+  const undoButton = document.getElementById('diagram-undo');
+  const redoButton = document.getElementById('diagram-redo');
+  /** The diagram's position in the document while the panel is open, else null. */
+  let pos = null;
+  let form = null;
+  let writing = false;
+  let loading = null;
+  let hideTimer = 0;
+  /** The diagram's card on the page, outlined while it is in the panel. */
+  let marked = null;
+
+  function script(src) {
+    return new Promise((resolve, reject) => {
+      const tag = element('script');
+      tag.src = src;
+      tag.charset = 'utf-8';
+      tag.onload = resolve;
+      tag.onerror = () => reject(new Error(`${src} could not be loaded`));
+      document.head.append(tag);
+    });
+  }
+
+  /** The form's scripts, the first time it is needed. */
+  function loadForm() {
+    loading ??= script('diagram/flowchart.js')
+      .then(() => script('diagram/form.js'))
+      .catch((error) => {
+        loading = null;
+        throw error;
+      });
+    return loading;
+  }
+
+  const diagramAt = (at) => (editor && typeof at === 'number' ? editor.state.doc.nodeAt(at) : null);
+  const current = () => {
+    const node = diagramAt(pos);
+    return isDiagram(node) ? node : null;
+  };
+  const card = () => {
+    const dom = pos === null ? null : editor?.view.nodeDOM(pos);
+    return dom instanceof HTMLElement && dom.classList.contains('diagram-card') ? dom : null;
+  };
+
+  /** The panel in the app's colors. */
+  function applyLook() {
+    panel.classList.toggle('dark', !!settings.windowDark);
+    form?.setDark(!!settings.windowDark);
+  }
+
+  function showHistory() {
+    undoButton.disabled = !form?.canUndo;
+    redoButton.disabled = !form?.canRedo;
+  }
+
+  /** The page in the room left of the panel (or the whole window again), scrolled where it was. */
+  function makeRoom(open) {
+    const root = document.documentElement;
+    if (root.classList.contains('diagram-editing') === open) return;
+    const top = scroller().scrollTop;
+    root.classList.toggle('diagram-editing', open);
+    layoutPage();
+    scroller().scrollTop = top;
+  }
+
+  function mark() {
+    const now = card();
+    if (now === marked) return;
+    marked?.classList.remove('editing');
+    now?.classList.add('editing');
+    marked = now;
+  }
+
+  /** Opens the panel for the diagram at `at`, or brings that diagram into it. */
+  async function open(at, { focus = true } = {}) {
+    if (!editor || mode !== 'visual' || !isDiagram(diagramAt(at))) return;
+    clearTimeout(hideTimer);
+    const same = pos === at && form !== null;
+    pos = at;
+    // The diagram is selected on the page while it is in the panel.
+    const { selection } = editor.state;
+    if (!(selection instanceof NodeSelection && selection.from === at)) {
+      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)));
+    }
+    try {
+      await loadForm();
+    } catch (error) {
+      log(`the diagram form could not be loaded: ${error.message}`);
+      pos = null;
+      return;
+    }
+    const node = current();
+    if (pos !== at || !node) return;
+    form ??= DiagramForm.create(body, { onEdit: write, onHistory: showHistory });
+    applyLook();
+    if (!same) form.load(node.textContent);
+    panel.hidden = false;
+    // The page narrows beside the panel, and the diagram is brought into view.
+    makeRoom(true);
+    mark();
+    card()?.scrollIntoView({ block: 'nearest' });
+    // The next frame, so that it slides in from where it is hidden.
+    requestAnimationFrame(() => panel.classList.add('open'));
+    if (focus) form.focusFirst();
+    reportState();
+  }
+
+  /** Closes the panel. When the panel had the focus, the diagram is selected again (unless
+   * `restore` is false). */
+  function close({ restore = true } = {}) {
+    if (pos === null) return;
+    const at = pos;
+    const inside = panel.contains(document.activeElement);
+    pos = null;
+    mark();
+    panel.classList.remove('open');
+    makeRoom(false);
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      panel.hidden = true;
+    }, 200);
+    if (!restore || !inside || !editor) return;
+    if (mode === 'visual' && isDiagram(diagramAt(at))) selectDiagram(editor.view, at);
+    else editor.commands.focus();
+  }
+
+  /** A change made in the form: the diagram's source becomes `text`, as one edit. */
+  function write(text) {
+    const node = current();
+    if (!node) {
+      close({ restore: false });
+      return;
+    }
+    if (node.textContent === text) return;
+    const from = pos + 1;
+    const to = from + node.content.size;
+    const { tr } = editor.state;
+    if (text) tr.replaceWith(from, to, editor.schema.text(text));
+    else tr.delete(from, to);
+    writing = true;
+    try {
+      editor.view.dispatch(tr);
+    } finally {
+      writing = false;
+    }
+  }
+
+  /** After any change to the document or its selection: the diagram's new position, and its
+   * source if it was changed from elsewhere. The panel closes if the diagram is gone, and
+   * another diagram selected on the page is brought into it. */
+  function follow(transaction) {
+    if (pos === null) return;
+    if (transaction.docChanged) {
+      pos = transaction.mapping.map(pos);
+      const node = current();
+      if (!node) {
+        // Not while the editor is still handling this edit.
+        setTimeout(() => close({ restore: false }), 0);
+        return;
+      }
+      if (!writing) form?.replace(node.textContent);
+      mark();
+    }
+    if (transaction.selectionSet) {
+      const other = selectedDiagram(editor.state);
+      if (other !== null && other !== pos) setTimeout(() => open(other, { focus: false }), 0);
+    }
+  }
+
+  document.getElementById('diagram-done').addEventListener('click', () => close());
+  undoButton.addEventListener('click', () => form?.undo());
+  redoButton.addEventListener('click', () => form?.redo());
+  panel.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    // Ctrl+Z and Ctrl+Y from the panel's own buttons (the form has its own keys).
+    if (event.ctrlKey && !event.altKey && !form?.root.contains(event.target)) {
+      const key = event.key.toLowerCase();
+      if (key === 'z' || key === 'y') {
+        event.preventDefault();
+        if (key === 'y' || event.shiftKey) form?.redo();
+        else form?.undo();
+      }
+    }
+  });
+
+  return {
+    get isOpen() { return pos !== null; },
+    get pos() { return pos; },
+    /** Whether the focus is in the panel, rather than on the page. */
+    get hasFocus() { return pos !== null && panel.contains(document.activeElement); },
+    open,
+    close,
+    follow,
+    applyLook,
+    undo: () => form?.undo(),
+    redo: () => form?.redo(),
+  };
+})();
 
 /** The table the cursor is in, for the ribbon's Table Layout tab: where in it, its size, and
  * the column's alignment. Null outside a table. */
@@ -1058,6 +1706,14 @@ function run(command) {
     return true;
   }
   if (!editor) return false;
+  // While the diagram panel has the focus, the ribbon's Undo and Redo are the panel's; anything
+  // else is for the document, so the panel closes first. (When the page has it, the ribbon is
+  // the page's, and the panel stays open beside it.)
+  if (diagramPanel.hasFocus) {
+    if (command.name === 'undo') return diagramPanel.undo(), true;
+    if (command.name === 'redo') return diagramPanel.redo(), true;
+    if (command.name !== 'diagram') diagramPanel.close();
+  }
   const chain = () => editor.chain().focus();
   switch (command.name) {
     case 'undo': chain().undo().run(); break;
@@ -1097,7 +1753,15 @@ function run(command) {
       break;
     case 'link': insertLinked('link', { href: command.href }, command.text); break;
     case 'pageLink': insertLinked('pageLink', { page: command.page }, command.text); break;
-    case 'insert': chain().insertContent(command.node).run(); break;
+    case 'insert':
+      chain().insertContent(command.node).run();
+      // A new diagram opens in the panel, to be made there.
+      if (command.node?.type === 'codeBlock' && isMermaid(command.node.attrs?.language)) {
+        const pos = selectedDiagram();
+        if (pos !== null) diagramPanel.open(pos);
+      }
+      break;
+    case 'diagram': diagramCommand(command); break;
     case 'setAttrs':
       editor.chain().focus().command(({ tr }) => {
         const node = tr.doc.nodeAt(command.pos);
@@ -1209,9 +1873,9 @@ function scrollWhileDragging() {
     if (!press) return;
     press.frame = 0;
     const distance = edgeScroll();
-    const before = scrollY;
-    if (distance) window.scrollBy(0, distance);
-    if (scrollY === before) return;
+    const before = scroller().scrollTop;
+    if (distance) scroller().scrollBy(0, distance);
+    if (scroller().scrollTop === before) return;
     selectTo(press.x, press.y);
     press.frame = requestAnimationFrame(step);
   };
@@ -1511,12 +2175,12 @@ function replaceRanges(changes) {
       if (span.split('\n').length <= UNDOABLE_LINES) {
         setSource(text);
       } else {
-        const top = scrollY;
+        const top = scroller().scrollTop;
         source.value = text;
         copySource();
         fit(source);
         source.setSelectionRange(0, 0);
-        window.scrollTo(0, top);
+        scroller().scrollTo(0, top);
         markDirty();
         sendIdle();
       }
@@ -1574,7 +2238,7 @@ function select(from, to, ratio) {
     layoutPage();
   }
   const margin = ratio === 0 ? 16 : 0;
-  window.scrollTo({ top: Math.max(0, scrollY + top - ratio * innerHeight - margin) });
+  scroller().scrollTo({ top: Math.max(0, scroller().scrollTop + top - ratio * innerHeight - margin) });
 }
 
 // ---------------------------------------------------------------- the Markdown view
@@ -1603,6 +2267,7 @@ function offsetInSource(offset) {
 }
 
 function showSource(markdown) {
+  diagramPanel.close({ restore: false });
   mode = 'source';
   visual.hidden = true;
   tableTools.hidden = true;
@@ -1616,7 +2281,7 @@ function showSource(markdown) {
   fit(source);
   source.focus({ preventScroll: true });
   source.setSelectionRange(0, 0);
-  window.scrollTo(0, 0);
+  scroller().scrollTo(0, 0);
   reportState();
   sendIdle();
 }
@@ -1634,7 +2299,7 @@ function setSource(markdown) {
     && before[before.length - 1 - tail] === markdown[markdown.length - 1 - tail]) tail += 1;
   const to = before.length - tail;
   const text = markdown.slice(from, markdown.length - tail);
-  const top = scrollY;
+  const top = scroller().scrollTop;
   const moved = (at) => {
     if (at <= from) return at;
     return at >= to ? at + markdown.length - before.length : Math.min(at, from + text.length);
@@ -1652,7 +2317,7 @@ function setSource(markdown) {
     markDirty();
   }
   source.setSelectionRange(start, end);
-  window.scrollTo(0, top);
+  scroller().scrollTo(0, top);
   sendIdle();
 }
 
@@ -1970,7 +2635,7 @@ host?.addEventListener('message', (event) => {
       if (mode === 'source') showVisual();
       open(message.doc, !!message.changed);
       if (message.focus !== false) editor.commands.focus('start');
-      window.scrollTo(0, 0);
+      scroller().scrollTo(0, 0);
       break;
     case 'source': showSource(message.markdown); break;
     case 'visual': showVisual(); break;
@@ -2000,6 +2665,14 @@ host?.addEventListener('message', (event) => {
       post(reply);
       break;
     }
+    case 'diagrams':
+      exportDiagrams(message.sources || [], message.png || false)
+        .then((diagrams) => post({ type: 'reply', id: message.id, diagrams }));
+      break;
+    case 'diagram':
+      exportSelectedDiagram(message.png || false, message.jpeg || false, !!message.portable)
+        .then((diagram) => post({ type: 'reply', id: message.id, diagram }));
+      break;
     case 'find': {
       const typing = message.query && message.query !== search.query;
       setSearch(message);
@@ -2022,6 +2695,12 @@ host?.addEventListener('message', (event) => {
     case 'focus':
       if (mode === 'source') source.focus();
       else editor?.commands.focus();
+      break;
+    case 'clipboard':
+      // The cursor back from the ribbon first; then the app runs the command here.
+      if (mode === 'source') source.focus();
+      else editor?.commands.focus();
+      post({ type: 'clipboard', name: message.name });
       break;
     default: log(`unknown message ${message.type}`);
   }

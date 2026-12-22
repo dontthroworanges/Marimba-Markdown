@@ -2,6 +2,7 @@
 //! line in `%APPDATA%\Marimba Markdown\recent.txt`, apart from the settings: each
 //! window is its own process, so the list is read again before every change.
 
+use super::open_in_app;
 use std::path::{Path, PathBuf};
 
 /// How many files are remembered.
@@ -12,6 +13,10 @@ pub fn load() -> Vec<PathBuf> {
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| parse(&text))
         .unwrap_or_default()
+        .into_iter()
+        // Not OneDrive's temporary copies, which it deletes: the app used to list them.
+        .filter(|path| !open_in_app::is_temporary(path))
+        .collect()
 }
 
 /// Puts `path` at the top of the list.

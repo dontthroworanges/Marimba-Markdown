@@ -294,6 +294,116 @@ button.remove { margin-left: auto; }
 }
 .code-card pre code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
 
+/* A Mermaid code block's drawing, under its source. Mermaid sizes the SVG (width 100%, up to its
+ * own width) and colors it with its theme, `dark` on a dark page. */
+.diagram { margin-top: 0.5rem; user-select: none; }
+.diagram-picture:not(:empty) {
+  padding: 0.75rem;
+  background: var(--page);
+  border: 1px solid var(--card-border);
+  border-radius: 4px;
+  text-align: center;
+}
+.diagram-picture svg { height: auto; }
+.diagram-picture.stale { opacity: 0.4; }
+.diagram-problem {
+  margin-top: 0.375rem;
+  color: var(--misspelled);
+  font: 0.75rem "Segoe UI", sans-serif;
+  white-space: pre-wrap;
+}
+.diagram-problem.empty { color: var(--muted); }
+
+/* A diagram on the page: drawn, its source hidden (it is changed in the diagram panel). It is
+ * selected whole, like a picture. */
+.diagram-card { cursor: default; }
+.diagram-card > pre { display: none; }
+.diagram-card .diagram { margin-top: 0; cursor: default; }
+.diagram-card .card-header .edit { margin-left: auto; }
+.diagram-card .card-header .edit + button.remove { margin-left: 0; }
+/* The diagram in the diagram panel. */
+.diagram-card.editing { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- the diagram panel */
+
+/* At the right of the window, sliding in. While it is open the page is in the room left of it:
+ * the body scrolls there, with its own scroll bar, and layoutPage makes the page fit, so nothing
+ * is under the panel. It is in the app's colors (Windows light or dark), at a fixed size
+ * whatever the page's zoom. */
+:root { --diagram-panel-width: clamp(360px, 38vw, 560px); }
+html.diagram-editing { overflow: hidden; height: 100%; }
+html.diagram-editing body {
+  height: 100%;
+  overflow-y: auto;
+  margin-right: var(--diagram-panel-width);
+}
+
+.diagram-panel {
+  --panel-back: #f3f3f3;
+  --panel-border: #d1d1d1;
+  --panel-text: #242424;
+  --panel-accent: #0f6cbd;
+  --panel-accent-text: #ffffff;
+  --panel-button: #ffffff;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 21;
+  width: var(--diagram-panel-width);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-back);
+  color: var(--panel-text);
+  border-left: 1px solid var(--panel-border);
+  font: 14px "Segoe UI", system-ui, sans-serif;
+  transform: translateX(100%);
+  transition: transform 0.2s ease;
+}
+.diagram-panel.open { transform: none; }
+.diagram-panel[hidden] { display: none; }
+.diagram-panel.dark {
+  --panel-back: #202020;
+  --panel-border: #454545;
+  --panel-text: #f3f3f3;
+  --panel-accent: #479ef5;
+  --panel-accent-text: #000000;
+  --panel-button: #2b2b2b;
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram-panel { transition: none; }
+}
+
+.diagram-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--panel-border);
+}
+.diagram-panel-header h2 {
+  margin: 0 auto 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.diagram-panel-header button {
+  font: inherit;
+  color: inherit;
+  background: var(--panel-button);
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  padding: 4px 12px;
+}
+.diagram-panel-header button:disabled { opacity: 0.5; }
+.diagram-panel-header button.primary {
+  background: var(--panel-accent);
+  border-color: var(--panel-accent);
+  color: var(--panel-accent-text);
+}
+.diagram-panel-header :focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 1px; }
+.diagram-panel-body { flex: 1; min-height: 0; }
+
 .media-preview { margin: 0.25rem 0 0.5rem; }
 .media-preview img { max-width: 100%; max-height: 20rem; height: auto; display: block; }
 .media-preview .caption { color: var(--muted); }

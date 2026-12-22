@@ -109,6 +109,26 @@ impl Page {
         }
     }
 
+    /// Runs one of the browser's own editing commands (`cut`, `copy`, `paste`,
+    /// `pasteAndMatchStyle`) where the page's cursor is, as its keyboard shortcut would: a page's
+    /// script cannot use the clipboard on its own, nor paste what is on it as typed Ctrl+V does.
+    /// DevTools' key event carries the command, with no key of its own.
+    pub fn editing_command(&self, name: &str) {
+        let Some(core) = &self.core else { return };
+        let events = [
+            serde_json::json!({ "type": "rawKeyDown", "commands": [name] }),
+            serde_json::json!({ "type": "keyUp" }),
+        ];
+        for event in events {
+            if let Err(error) =
+                core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", &event.to_string())
+            {
+                crate::log::log!("the page's {name} command failed: {error:?}");
+                return;
+            }
+        }
+    }
+
     pub fn post(&mut self, message: Value) {
         match (&self.core, self.ready) {
             (Some(core), true) => {
@@ -133,12 +153,18 @@ pub fn prepare_environment() {
     }
 }
 
-/// The editor's files, built into the exe.
-const FILES: [(&str, &[u8]); 4] = [
+/// The editor's files, built into the exe. Mermaid (`tools/mermaid.ps1`) draws diagrams, and is
+/// loaded only for a page that has one. The diagram form (`web/diagram/`, shared with Diagram
+/// Lab) is loaded when a diagram is first edited.
+const FILES: [(&str, &[u8]); 8] = [
     ("index.html", include_bytes!("../../web/index.html")),
     ("editor.css", include_bytes!("../../web/editor.css")),
     ("editor.js", include_bytes!("../../web/editor.js")),
     ("vendor/tiptap.js", include_bytes!("../../web/vendor/tiptap.js")),
+    ("vendor/mermaid.js", include_bytes!("../../web/vendor/mermaid.js")),
+    ("diagram/flowchart.js", include_bytes!("../../web/diagram/flowchart.js")),
+    ("diagram/form.js", include_bytes!("../../web/diagram/form.js")),
+    ("diagram/form.css", include_bytes!("../../web/diagram/form.css")),
 ];
 
 /// Where the page is served from: `KB_WEB_DIR` if set, the source tree's `web/` in a debug

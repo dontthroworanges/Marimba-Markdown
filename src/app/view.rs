@@ -232,13 +232,15 @@ impl Editor {
             ("Help", Tab::Help),
         ]
         .into_iter()
-        // Word's contextual tabs: there only while the cursor is in a table, or a link.
+        // Word's contextual tabs: there only while the cursor is in a table or a link, or a
+        // diagram is selected.
         .chain(
             self.selection
                 .table
                 .map(|_| (TABLE_LAYOUT, Tab::TableLayout)),
         )
         .chain(self.link.as_ref().map(|_| (LINK_TAB, Tab::Link)))
+        .chain(self.selection.diagram.then_some((DIAGRAM_TAB, Tab::Diagram)))
         .map(|(label, tab)| {
             let selected = self.tab == tab;
             // A contextual tab's name is in the accent color, as in Word, until it is selected.
@@ -680,6 +682,32 @@ impl Editor {
                     .width(420.0)
                     .into(),
             ),
+            DialogKind::DeletePropertyTemplate(name) => (
+                "Delete property template?",
+                "Delete",
+                TextBlock::new()
+                    .text(format!(
+                        "{name} will be deleted. Documents it was applied to keep their \
+                         properties. To keep a copy, cancel and choose Export first."
+                    ))
+                    .text_wrapping(TextWrapping::Wrap)
+                    .width(420.0)
+                    .into(),
+            ),
+            DialogKind::UnsavedPropertyTemplate(_) => (
+                "Save changes to the property template?",
+                "Save",
+                TextBlock::new()
+                    .text(format!(
+                        "{} has changes that are not saved.",
+                        self.property_templates
+                            .active()
+                            .map_or("The property template", |template| template.name.as_str())
+                    ))
+                    .text_wrapping(TextWrapping::Wrap)
+                    .width(420.0)
+                    .into(),
+            ),
             DialogKind::ApplyDocumentTheme(name) => {
                 let what = match name {
                     Some(name) => format!(
@@ -727,7 +755,10 @@ impl Editor {
                 _ => "Cancel",
             })
             .on_closed(context.callback(Msg::DialogClosed));
-        if matches!(dialog.kind, DialogKind::Discard(_)) {
+        if matches!(
+            dialog.kind,
+            DialogKind::Discard(_) | DialogKind::UnsavedPropertyTemplate(_)
+        ) {
             view = view.secondary_button_text("Don't save");
         }
         if matches!(dialog.kind, DialogKind::PandocMissing(_)) {
@@ -769,9 +800,10 @@ impl Editor {
             )
     }
 
-    /// Word's view buttons beside the zoom: Switch Background (as on the View tab) and Page
-    /// Width, then the visual page or the Markdown source, with what is on highlighted (but not
-    /// Switch Background).
+    /// Word's view buttons beside the zoom: Document Properties (as on the File tab), then
+    /// Switch Background (as on the View tab) and Page Width, then the visual page or the
+    /// Markdown source, with what is on highlighted (but not Document Properties or Switch
+    /// Background).
     fn view_switch(&self, context: &mut ViewContext<Self>) -> View {
         let button = |context: &mut ViewContext<Self>,
                       selected: bool,
@@ -798,6 +830,20 @@ impl Editor {
             )
         };
         let buttons = vec![
+            // Document Properties, as on the File tab, set apart from the view buttons.
+            button(
+                context,
+                false,
+                icons::PROPERTIES,
+                PROPERTIES_TIP,
+                Command::Properties,
+            ),
+            (
+                "properties-divider".to_string(),
+                status_divider()
+                    .margin(Thickness::xy(STATUS_SPACING - 2.0, 0.0))
+                    .into(),
+            ),
             // Never highlighted here: the page itself shows which background is on.
             button(
                 context,

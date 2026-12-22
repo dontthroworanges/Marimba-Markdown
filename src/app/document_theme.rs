@@ -34,6 +34,16 @@ pub fn renamed_old_keys(markdown: &str) -> String {
 
 /// The name of the document's theme, if it has one.
 pub fn name(properties: &Properties) -> Option<String> {
+    read_name(properties, is_key)
+}
+
+/// Makes `name` the document's theme. Without one, the property goes.
+pub fn set(properties: &mut Properties, name: Option<&str>) {
+    write_name(properties, KEY, is_key, name);
+}
+
+/// The text of the one-line property `is_key` names (such as the theme's), if it has some.
+pub fn read_name(properties: &Properties, is_key: fn(&str) -> bool) -> Option<String> {
     let name = match properties {
         Properties::None => return None,
         Properties::Entries(entries) => read_scalar(
@@ -53,14 +63,20 @@ pub fn name(properties: &Properties) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Makes `name` the document's theme. Without one, the property goes.
-pub fn set(properties: &mut Properties, name: Option<&str>) {
+/// Makes `name` the text of the property `is_key` names, under the name `key` (which replaces
+/// any other spelling, such as an old name). Without one, the property goes.
+pub fn write_name(
+    properties: &mut Properties,
+    key: &str,
+    is_key: fn(&str) -> bool,
+    name: Option<&str>,
+) {
     let name = name.map(str::trim).filter(|name| !name.is_empty());
     match properties {
         Properties::None => {
             if let Some(name) = name {
                 *properties = Properties::Entries(vec![Property {
-                    key: KEY.into(),
+                    key: key.into(),
                     value: write_scalar(name),
                 }]);
             }
@@ -69,8 +85,8 @@ pub fn set(properties: &mut Properties, name: Option<&str>) {
             let first = entries.iter().position(|entry| is_key(&entry.key));
             match (first, name) {
                 (Some(first), Some(name)) => {
-                    if entries[first].key.trim().eq_ignore_ascii_case(OLD_KEY) {
-                        entries[first].key = KEY.into();
+                    if !entries[first].key.trim().eq_ignore_ascii_case(key) {
+                        entries[first].key = key.into();
                     }
                     entries[first].value = write_scalar(name);
                     // Only the one, should there be several.
@@ -81,7 +97,7 @@ pub fn set(properties: &mut Properties, name: Option<&str>) {
                     });
                 }
                 (None, Some(name)) => entries.push(Property {
-                    key: KEY.into(),
+                    key: key.into(),
                     value: write_scalar(name),
                 }),
                 (_, None) => {
@@ -92,13 +108,13 @@ pub fn set(properties: &mut Properties, name: Option<&str>) {
                 }
             }
         }
-        Properties::Raw(yaml) => *yaml = with_name(yaml, name),
+        Properties::Raw(yaml) => *yaml = with_name(yaml, key, is_key, name),
     }
 }
 
-/// `yaml` with its theme `name`, or without one.
-fn with_name(yaml: &str, name: Option<&str>) -> String {
-    let line = name.map(|name| format!("{KEY}: {}", write_scalar(name)));
+/// `yaml` with the property `is_key` names holding `name`, or without it.
+fn with_name(yaml: &str, key: &str, is_key: fn(&str) -> bool, name: Option<&str>) -> String {
+    let line = name.map(|name| format!("{key}: {}", write_scalar(name)));
     let mut all = lines(yaml);
     match (locate_key(&all, is_key), &line) {
         (Some(range), Some(line)) => {
@@ -130,18 +146,22 @@ pub fn put_back(edited: &str, yaml: &str) -> String {
 
 /// Whether a property is one the Document Properties page shows in a section of its own.
 pub fn is_hidden_key(key: &str) -> bool {
-    is_key(key) || super::dictionary::is_key(key)
+    is_key(key) || super::dictionary::is_key(key) || super::document_template::is_key(key)
 }
 
-/// YAML as the Document Properties page shows it: without the dictionary and the theme.
+/// YAML as the Document Properties page shows it: without the dictionary, the theme and the
+/// property template.
 pub fn shown(yaml: &str) -> String {
-    without(&super::dictionary::without(yaml))
+    super::document_template::without(&without(&super::dictionary::without(yaml)))
 }
 
-/// `edited`, which came from [`shown`], with the dictionary and the theme of `yaml` put back.
+/// `edited`, which came from [`shown`], with the dictionary, the theme and the property
+/// template of `yaml` put back.
 pub fn restore(edited: &str, yaml: &str) -> String {
     let no_dictionary = super::dictionary::without(yaml);
-    super::dictionary::put_back(&put_back(edited, &no_dictionary), yaml)
+    let no_theme = without(&no_dictionary);
+    let with_template = super::document_template::put_back(edited, &no_theme);
+    super::dictionary::put_back(&put_back(&with_template, &no_dictionary), yaml)
 }
 
 #[cfg(test)]
@@ -202,6 +222,21 @@ mod tests {
                 "---\nKBArticleManagerDictionary: Contoso\nKBArticleManagerTheme: 'Blue'\n---\nText"
             ),
             "---\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: 'Blue'\n---\nText"
+        );
+    }
+
+    #[test]
+    fn the_property_template_is_hidden_and_kept_too() {
+        let yaml = "a: 1\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownPropTemplate: KB\n\
+                    MarimbaMarkdownTheme: Blue\nb: 2";
+        assert!(is_hidden_key("marimbamarkdownproptemplate"));
+        let edited = shown(yaml);
+        assert_eq!(edited, "a: 1\nb: 2");
+        assert_eq!(restore(&edited, yaml), yaml);
+        assert_eq!(
+            restore("a: 1\nb: 3", yaml),
+            "a: 1\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownPropTemplate: KB\n\
+             MarimbaMarkdownTheme: Blue\nb: 3"
         );
     }
 

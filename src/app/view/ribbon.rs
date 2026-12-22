@@ -9,8 +9,6 @@ use super::*;
 
 /// The height of a Classic ribbon group above its name: two rows of small buttons.
 const CLASSIC_HEIGHT: f64 = 72.0;
-/// The width of Home › Styles' box of text themes.
-const THEME_BOX_WIDTH: f64 = 190.0;
 /// The chevron that switches the layout, with its margin.
 pub(super) const CHEVRON_WIDTH: f64 = 48.0;
 
@@ -99,6 +97,9 @@ enum Shape {
     Rows,
     /// Small buttons with names, one under the other.
     Stack,
+    /// The first control large, the others small with names, stacked beside it: WordPad's
+    /// Clipboard.
+    LargeAndStack,
 }
 
 struct Group {
@@ -133,6 +134,7 @@ impl Editor {
             Tab::Help => help_groups(),
             Tab::TableLayout => self.table_layout_groups(context),
             Tab::Link => self.link_groups(),
+            Tab::Diagram => self.diagram_groups(context),
         };
         match self.ribbon_layout {
             RibbonLayout::SingleLine => single_line(context, groups),
@@ -188,6 +190,8 @@ impl Editor {
     fn file_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
         let recent = self.recent_button(context);
         let export = self.export_button(context);
+        let open = self.open_button(context);
+        let online = self.online_button(context);
         vec![
             Group::new(
                 "File",
@@ -202,17 +206,10 @@ impl Editor {
                         )
                         .labeled(),
                     ),
-                    Control::Tool(
-                        Tool::new(
-                            Icon::Glyph(icons::OPEN),
-                            "Open…",
-                            "Open a Markdown file (Ctrl+O)",
-                            Command::Open,
-                        )
-                        .labeled(),
-                    ),
+                    Control::Button(open),
                     Control::Button(recent),
-                    // Only a page saved to a file has a name to change.
+                    // Only a page saved to a file has a name to change, and not OneDrive's temporary
+                    // copy of one: its name is SharePoint's to change.
                     Control::Tool(
                         Tool::new(
                             Icon::Glyph(icons::RENAME),
@@ -220,7 +217,7 @@ impl Editor {
                             "Rename the open file",
                             Command::Rename,
                         )
-                        .enabled(self.path.is_some())
+                        .enabled(self.can_rename())
                         .labeled(),
                     ),
                 ],
@@ -259,30 +256,7 @@ impl Editor {
                     Control::Button(export),
                 ],
             ),
-            // OneDrive's own commands, for a file it syncs from OneDrive or SharePoint.
-            Group::new(
-                "Online",
-                Shape::Large,
-                tools([
-                    Tool::new(
-                        Icon::Glyph(icons::VIEW_ONLINE),
-                        "View Online",
-                        "Open the file in OneDrive or SharePoint in your browser",
-                        Command::Cloud(cloud::Action::ViewOnline),
-                    )
-                    .enabled(self.synced)
-                    .labeled(),
-                    Tool::new(
-                        Icon::Glyph(icons::VERSION_HISTORY),
-                        "Version History",
-                        "See and restore earlier versions of the file kept by OneDrive or \
-                         SharePoint",
-                        Command::Cloud(cloud::Action::VersionHistory),
-                    )
-                    .enabled(self.synced)
-                    .labeled(),
-                ]),
-            ),
+            Group::new("Online", Shape::Large, vec![Control::Button(online)]),
             Group::new(
                 "Properties",
                 Shape::Large,
@@ -423,6 +397,7 @@ impl Editor {
         rows.push((
             "clear".to_string(),
             Button::new()
+                .element_ref(&self.recent_list)
                 .style(ButtonStyle::Subtle)
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .horizontal_content_alignment(HorizontalAlignment::Left)
@@ -432,7 +407,9 @@ impl Editor {
         ));
         StackPanel::new()
             .min_width(280.0)
-            .max_width(480.0)
+            // As wide as long file names need, up to what its flyout is allowed (see
+            // `hook_recent_list`); longer ones end in an ellipsis.
+            .max_width(RECENT_LIST_MAX_WIDTH)
             .keyed_children(rows)
             .into()
     }
@@ -454,6 +431,50 @@ impl Editor {
             "Save a copy of the page in another format",
             ready,
             Menu::new(menu, context.callback(Msg::Export)),
+            entries,
+        )
+    }
+
+    /// Open: a menu to open a file, or the folder of the open one once it is saved to a file.
+    fn open_button(&self, context: &mut ViewContext<Self>) -> Item {
+        let saved = self.path.is_some();
+        let choices = OPEN_MENU.map(|(label, command)| {
+            (label, command, command != Command::OpenParentFolder || saved)
+        });
+        let menu = choices.map(|(label, _, enabled)| {
+            if enabled {
+                MenuItem::item(label, label)
+            } else {
+                MenuItem::disabled(label, label)
+            }
+        });
+        let entries = choices
+            .iter()
+            .map(|&(label, command, enabled)| Entry::command(label, command, enabled, false))
+            .collect();
+        self.menu_button(
+            Icon::Glyph(icons::OPEN),
+            "Open",
+            "Open a Markdown file (Ctrl+O), or the folder this file is in",
+            true,
+            Menu::new(menu, context.callback(Msg::FileMenu)),
+            entries,
+        )
+    }
+
+    /// Online Options: OneDrive's own commands, for a file it syncs from OneDrive or SharePoint.
+    fn online_button(&self, context: &mut ViewContext<Self>) -> Item {
+        let menu = ONLINE_MENU.map(|(label, _)| MenuItem::item(label, label));
+        let entries = ONLINE_MENU
+            .iter()
+            .map(|&(label, command)| Entry::command(label, command, self.synced, false))
+            .collect();
+        self.menu_button(
+            Icon::Glyph(icons::ONLINE),
+            "Online Options",
+            "View the file in OneDrive or SharePoint, or see its earlier versions",
+            self.synced,
+            Menu::new(menu, context.callback(Msg::FileMenu)),
             entries,
         )
     }
@@ -534,6 +555,142 @@ impl Editor {
         (button.content(content), width)
     }
 
+    /// Home › Clipboard › Paste, split as WordPad's is: the top pastes, and the bottom (its name
+    /// and a chevron) opens a menu that can paste the text alone. On one line, the Paste button
+    /// with a chevron beside it for the menu.
+    fn paste_button(&self, context: &mut ViewContext<Self>) -> Item {
+        const LABEL: &str = "Paste";
+        const MENU_TIP: &str = "Paste options";
+        let paste = Tool::new(
+            Icon::Glyph(icons::PASTE),
+            LABEL,
+            "Paste (Ctrl+V)",
+            Command::Clipboard(ClipboardCommand::Paste),
+        );
+        let menu = Menu::new(
+            PASTE_MENU
+                .iter()
+                .map(|&(label, _)| MenuItem::item(label, label))
+                .collect::<Vec<_>>(),
+            context.callback(Msg::PasteMenu),
+        );
+        let entries = PASTE_MENU
+            .iter()
+            .map(|&(label, command)| Entry::command(label, command, true, false))
+            .collect();
+        // A button's own padding (11 pixels either side, 5 above, 6 below) is fixed: these
+        // buttons are small, and their content takes some of it back with negative margins.
+        let chevron = |margin| {
+            Viewbox::new()
+                .width(10.0)
+                .height(10.0)
+                .margin(margin)
+                .slot(ViewboxSlot::Child, glyph(icons::CHEVRON_DOWN))
+        };
+        let (view, width): (View, f64) = match self.ribbon_layout {
+            RibbonLayout::SingleLine => {
+                let button = icon_tool(context, paste, 34.0);
+                let arrow = Button::new()
+                    .style(ButtonStyle::Subtle)
+                    .min_width(0.0)
+                    .height(34.0)
+                    // Reactor crashes on a tooltip around a view with a menu, so the content
+                    // carries it.
+                    .content(chevron(Thickness::xy(-6.0, 0.0)).tooltip(MENU_TIP))
+                    .menu(menu);
+                (
+                    StackPanel::new()
+                        .orientation(Orientation::Horizontal)
+                        .children((button.view, Border::new().content(arrow)))
+                        .into(),
+                    button.width + 20.0 + ITEM_SPACING,
+                )
+            }
+            RibbonLayout::Classic => {
+                // The height of the icon's part of a large button: its name is in the bottom part.
+                const TOP: f64 = 40.0;
+                let width = f64::max(56.0, 24.0 + text_width(LABEL, 12.0));
+                let top = tool_button(context, &paste)
+                    .width(width)
+                    .height(TOP)
+                    .content(paste.icon.view())
+                    .tooltip(paste.tip);
+                let bottom = Button::new()
+                    .style(ButtonStyle::Subtle)
+                    .width(width)
+                    .height(CLASSIC_HEIGHT - TOP)
+                    .vertical_content_alignment(VerticalAlignment::Top)
+                    .content(
+                        StackPanel::new()
+                            .margin(Thickness::new(-6.0, -4.0, -6.0, -2.0))
+                            .horizontal_alignment(HorizontalAlignment::Center)
+                            .children((
+                                TextBlock::new()
+                                    .text(LABEL)
+                                    .font_size(12.0)
+                                    .horizontal_alignment(HorizontalAlignment::Center),
+                                chevron(Thickness::new(0.0, 0.0, 0.0, 0.0)),
+                            ))
+                            .tooltip(MENU_TIP),
+                    )
+                    .menu(menu);
+                // The menu's button in a container of its own, so switching tabs replaces it
+                // whole, with its menu.
+                (
+                    StackPanel::new()
+                        .children((top, Border::new().content(bottom)))
+                        .into(),
+                    width,
+                )
+            }
+        };
+        Item::new(view, width, entries)
+    }
+
+    /// Home › Theme: a menu of the text themes (Settings › Theme Manager), the one in use ticked,
+    /// to switch between quickly, and Theme Manager last.
+    fn theme_button(&self, context: &mut ViewContext<Self>) -> Item {
+        let themes = self.themes.all();
+        let active = self.themes.active_index();
+        let mut menu: Vec<MenuItem> = themes
+            .iter()
+            .enumerate()
+            .map(|(index, theme)| {
+                let name = theme.display_name();
+                let label = if index == active {
+                    format!("{THEME_CHECK}{name}")
+                } else {
+                    name
+                };
+                MenuItem::item(format!("theme-{index}"), label)
+            })
+            .collect();
+        menu.push(MenuItem::separator("theme-separator"));
+        menu.push(MenuItem::item("theme-manager", THEME_MANAGER));
+        let mut entries: Vec<Entry> = themes
+            .iter()
+            .enumerate()
+            .map(|(index, theme)| {
+                Entry::command(
+                    &theme.display_name(),
+                    Command::TextTheme(index),
+                    true,
+                    index == active,
+                )
+            })
+            .collect();
+        entries.push(Entry::command(THEME_MANAGER, Command::ThemeManager, true, false));
+        self.menu_button(
+            Icon::Glyph(icons::THEMES),
+            "Theme",
+            "Text theme: the fonts, colors and sizes of headings and paragraphs, or Theme Manager \
+             to make, change, import and export them",
+            true,
+            Menu::new(menu, context.callback(Msg::ThemeMenu)),
+            entries,
+        )
+    }
+
     fn home_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
         let state = self.selection;
         let on = self.mode == Mode::Visual;
@@ -570,40 +727,7 @@ impl Editor {
                     .collect(),
             }],
         );
-        // The text themes (Settings › Theme Manager), to switch between quickly.
-        let themes = self.themes.all();
-        let active_theme = self.themes.active_index();
-        let theme_box = Item::new(
-            ComboBox::new()
-                .items_source(themes.iter().map(|theme| theme.display_name()))
-                .selected_index(Some(active_theme))
-                .on_selection_changed(context.callback(Msg::TextTheme))
-                .width(THEME_BOX_WIDTH)
-                .vertical_alignment(VerticalAlignment::Center)
-                .tooltip("Text theme: the fonts, colors and sizes of headings and paragraphs"),
-            THEME_BOX_WIDTH,
-            vec![Entry::Submenu {
-                label: "Text theme".to_string(),
-                entries: themes
-                    .iter()
-                    .enumerate()
-                    .map(|(index, theme)| {
-                        Entry::command(
-                            &theme.display_name(),
-                            Command::TextTheme(index),
-                            true,
-                            index == active_theme,
-                        )
-                    })
-                    .collect(),
-            }],
-        );
-        let theme_manager = Tool::new(
-            Icon::Glyph(icons::THEMES),
-            "Theme Manager",
-            "Theme Manager: make, change, import and export text themes",
-            Command::ThemeManager,
-        );
+        let theme_button = self.theme_button(context);
         let inline = |icon, label, tip, active, command| {
             Tool::new(icon, label, tip, Command::Inline(command))
                 .active(active)
@@ -631,9 +755,34 @@ impl Editor {
                 ]),
             ),
             Group::new(
+                "Clipboard",
+                Shape::LargeAndStack,
+                vec![
+                    Control::Button(self.paste_button(context)),
+                    Control::Tool(
+                        Tool::new(
+                            Icon::Glyph(icons::CUT),
+                            "Cut",
+                            "Cut (Ctrl+X)",
+                            Command::Clipboard(ClipboardCommand::Cut),
+                        )
+                        .enabled(state.has_selection),
+                    ),
+                    Control::Tool(
+                        Tool::new(
+                            Icon::Glyph(icons::COPY),
+                            "Copy",
+                            "Copy (Ctrl+C)",
+                            Command::Clipboard(ClipboardCommand::Copy),
+                        )
+                        .enabled(state.has_selection),
+                    ),
+                ],
+            ),
+            Group::new(
                 "Theme",
                 Shape::Large,
-                vec![Control::Tool(theme_manager), Control::Custom(theme_box)],
+                vec![Control::Button(theme_button)],
             ),
             Group::new(
                 "Styles",
@@ -751,26 +900,6 @@ impl Editor {
                         }),
                     )
                     .active(state.kind == ParagraphKind::Quote)
-                    .enabled(on),
-                ]),
-            ),
-            Group::new(
-                "Links",
-                Shape::Large,
-                tools([
-                    Tool::new(
-                        Icon::Glyph(icons::LINK),
-                        "Link",
-                        "Link (Ctrl+K)",
-                        Command::Link,
-                    )
-                    .enabled(on),
-                    Tool::new(
-                        Icon::Glyph(icons::PAGE_LINK),
-                        "Page link",
-                        "Link to a page – [[Page name]]",
-                        Command::PageLink,
-                    )
                     .enabled(on),
                 ]),
             ),
@@ -1065,6 +1194,65 @@ impl Editor {
                 ),
             ]),
         )]
+    }
+
+    /// The Diagram tab, while a diagram is selected: like Word's Picture Format tab.
+    fn diagram_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
+        let on = self.selection.diagram && self.mode == Mode::Visual;
+        let tool = |icon, label, tip, command| {
+            Tool::new(Icon::Glyph(icon), label, tip, Command::Diagram(command))
+                .enabled(on)
+                .labeled()
+        };
+        vec![
+            Group::new(
+                "Diagram",
+                Shape::Large,
+                tools([
+                    tool(
+                        icons::FLOWCHART,
+                        "Edit Diagram",
+                        "Change the diagram's steps and connections in a form beside it (Enter, or double-click the diagram)",
+                        DiagramCommand::Edit,
+                    ),
+                    tool(
+                        icons::DELETE,
+                        "Delete Diagram",
+                        "Remove the diagram from the document",
+                        DiagramCommand::Delete,
+                    ),
+                ]),
+            ),
+            Group::new(
+                "Export",
+                Shape::Large,
+                vec![Control::Button(self.export_diagram_button(context, on))],
+            ),
+        ]
+    }
+
+    /// Export Diagram: a menu of the formats the selected diagram can be saved in alone, as
+    /// Export As has the page's.
+    fn export_diagram_button(&self, context: &mut ViewContext<Self>, on: bool) -> Item {
+        let ready = on && self.exporting.is_none() && self.printing.is_none();
+        let menu: Vec<MenuItem> = DIAGRAM_FORMATS
+            .iter()
+            .map(|&(label, _)| MenuItem::item(label, label))
+            .collect();
+        let entries = DIAGRAM_FORMATS
+            .iter()
+            .map(|&(label, format)| {
+                Entry::command(label, Command::Diagram(DiagramCommand::Export(format)), ready, false)
+            })
+            .collect();
+        self.menu_button(
+            Icon::Glyph(icons::EXPORT),
+            "Export Diagram",
+            "Save the diagram alone as a picture (PNG or JPEG), a PDF, or an SVG drawing",
+            ready,
+            Menu::new(menu, context.callback(Msg::ExportDiagram)),
+            entries,
+        )
     }
 
     /// A Table Layout button with a menu of table commands, named as in `TABLE_MENUS`.
@@ -1417,6 +1605,40 @@ fn classic_group(context: &mut ViewContext<Editor>, group: Group) -> Item {
                 menu.extend(item.menu);
                 views.push(item.view);
             }
+        }
+        Shape::LargeAndStack => {
+            let mut row = Vec::new();
+            let mut stack = Vec::new();
+            let mut stack_width: f64 = 0.0;
+            for (index, control) in group.controls.into_iter().enumerate() {
+                let item = match control {
+                    Control::Tool(tool) if index == 0 => large_tool(context, tool),
+                    Control::Tool(tool) => stacked_tool(context, tool),
+                    Control::Custom(item) | Control::Button(item) => item,
+                };
+                menu.extend(item.menu);
+                if index == 0 {
+                    width += item.width + ITEM_SPACING;
+                    row.push(item.view);
+                } else {
+                    stack_width = stack_width.max(item.width);
+                    stack.push(item.view);
+                }
+            }
+            width += stack_width;
+            row.push(
+                StackPanel::new()
+                    .spacing(2.0)
+                    .keyed_children(
+                        stack
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, view)| (index as u64, view))
+                            .collect::<Vec<_>>(),
+                    )
+                    .into(),
+            );
+            views = vec![row_of(row)];
         }
     }
     let width = f64::max(width, text_width(group.name, 11.0)) + 8.0;

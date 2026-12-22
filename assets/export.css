@@ -104,6 +104,8 @@ th { background: var(--card); font-weight: 600; }
 th:not([style]) { text-align: left; }
 
 img { max-width: 100%; max-height: 20rem; height: auto; vertical-align: bottom; }
+/* A Mermaid diagram, drawn by the editor: as high as it is, centered as SharePoint shows it. */
+img.diagram { max-height: none; display: block; margin: 0 auto; }
 /* A wide equation scrolls sideways. */
 p:has(> math[display="block"]) { padding: 4px 0; overflow: auto hidden; }
 
@@ -121,14 +123,25 @@ html { scroll-behavior: smooth; }
   font-size: 0.8125rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
-}
-.contents details {
-  box-sizing: border-box;
-  max-height: 50vh;
-  overflow: auto;
   background: #fff;
   border: 1px solid #e1e1e1;
   border-radius: 4px;
+  /* Cuts the scroll bar, which is the list's inside it, to the round corners. */
+  overflow: hidden;
+}
+/* The scroll bar shows while the pointer or the keyboard is in the list, and fades out after. */
+@property --scroll-bar { syntax: "<color>"; inherits: false; initial-value: transparent; }
+.contents details {
+  --scroll-bar: transparent;
+  max-height: 50vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-bar) transparent;
+  transition: --scroll-bar 0.3s 1s;
+}
+.contents details:is(:hover, :has(:focus-visible)) {
+  --scroll-bar: #8a8886;
+  transition-delay: 0s;
 }
 .contents summary { padding: 0.625rem 0.75rem; font-weight: 600; cursor: pointer; }
 .contents ul { margin: 0; padding: 0; list-style: none; }
@@ -165,10 +178,10 @@ html { scroll-behavior: smooth; }
 
 @media screen and (min-width: 1000px) {
   body:has(> .contents) { display: flex; align-items: flex-start; gap: 24px; }
-  body > .contents { position: sticky; top: 24px; flex: none; width: 17rem; margin: 0; }
+  body > .contents { position: sticky; top: 24px; flex: none; width: clamp(17rem, 28vw, 26rem); margin: 0; }
   /* Closed, it leaves the page its room. */
   body > .contents:has(> details:not([open])) { width: auto; }
-  .contents details { max-height: calc(100vh - 48px); }
+  .contents details { max-height: calc(100vh - 50px); }
   .contents + main { flex: 0 1 900px; min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -176,8 +189,7 @@ html { scroll-behavior: smooth; }
 }
 @media (max-width: 640px) {
   body { padding: 0; }
-  .contents { margin: 0; }
-  .contents details { border-width: 0 0 1px; border-radius: 0; }
+  .contents { margin: 0; border-width: 0 0 1px; border-radius: 0; }
   main { padding: 1.5rem 1rem; border: none; border-radius: 0; }
 }
 @media print {

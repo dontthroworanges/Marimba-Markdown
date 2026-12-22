@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Page</title>
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="diagram/form.css">
 </head>
 <body>
   <main class="canvas">
@@ -23,6 +24,16 @@
       </div>
     </article>
   </main>
+  <!-- The diagram panel (see `diagramPanel` in editor.js): beside the page, which narrows for it. -->
+  <aside class="diagram-panel" id="diagram-panel" aria-labelledby="diagram-panel-title" hidden>
+    <header class="diagram-panel-header">
+      <h2 id="diagram-panel-title">Edit diagram</h2>
+      <button type="button" id="diagram-undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" id="diagram-redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" id="diagram-done" class="primary" title="Back to the document (Esc)">Done</button>
+    </header>
+    <div class="diagram-panel-body" id="diagram-panel-body"></div>
+  </aside>
   <script type="module" src="editor.js"></script>
 </body>
 </html>

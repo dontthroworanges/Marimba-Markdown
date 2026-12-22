@@ -340,7 +340,7 @@ impl Editor {
 }
 
 /// A theme's name as a file name: without the characters Windows does not allow in one.
-fn file_safe(name: &str) -> String {
+pub(super) fn file_safe(name: &str) -> String {
     let safe: String = name
         .chars()
         .map(|c| if "<>:\"/\\|?*".contains(c) { '-' } else { c })

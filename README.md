@@ -20,14 +20,19 @@ The app checks for updates when it starts. When a new version is ready, click "R
 - Visual and Markdown editors that follow the current published [SharePoint Markdown Syntax](https://support.microsoft.com/en-us/sharepoint/knowledge-base/create-edit-knowledge-base-manually)
 - Document Navigation based on Heading tags
 - Change the style of one or more headings from the Navigation pane
+- Clipboard (Home tab), as in WordPad: Paste, Cut and Copy, with Paste as Plain Text under Paste, in the Visual and Markdown editors
 - Find and Replace (One, All, Ignore One, Ignore All), with exact ("term") and wildcard (term\*) searches
 - Export as Microsoft Word (.docx), OpenDocument Text (.odt), PDF or HTML, using [Pandoc](https://pandoc.org) (installed separately)
 - Exported PDF documents are WCAG and PDF/UA compliant.
 - Import a Microsoft Word document (.docx) as a new page (File tab), also with Pandoc. Its pictures are saved to a folder beside it, ready to upload to SharePoint, and anything a page cannot hold (merged table cells, footnotes, underlining) is converted and listed after the import
-- Theme Manager (Settings): text themes for your organization's branding, with the font, color, weight and size of Headings 1–6 and Paragraph, applied to the visual editor and to exports. SharePoint's look is the built-in theme, and themes can be shared as JSON files
+- Theme Manager (Settings): text themes for your organization's branding, with the font, color, weight and size of Headings 1–6 and Paragraph, applied to the visual editor and to exports. SharePoint's look is the built-in theme, and themes can be shared as JSON files. Switch themes, or open Theme Manager, from the Theme button (Home tab)
 - Windows native spell check in the Visual and Markdown editors, with ignored words kept in each document's own `MarimbaMarkdownDictionary` property
 - Document properties (YAML front matter), dictionary and file properties on one page
-- Share, Copy Link and Manage Access (the Share button, right of Settings), and View Online and Version History (File tab), for files in a folder OneDrive syncs from OneDrive or SharePoint. These open OneDrive's own dialogs, so the app needs no sign-in. Unsaved changes are saved first
+- Property Templates (Settings): keep the document properties many documents share as named templates, then apply one from Document Properties › Properties Template. Applying a template adds its properties and updates those the document already has; a property left empty in the template is only added, never cleared, and the document's other properties are kept. The name of the template applied is kept in the document's own `MarimbaMarkdownPropTemplate` property (like the dictionary, it is not shown with the other properties or exported), and Document Properties shows which template was applied. Start a template from scratch or from the open document's properties, edit its name and YAML and select Save to keep the changes (you are asked about unsaved changes before switching templates or closing), and share templates as JSON files
+- Share, Copy Link and Manage Access (the Share button, right of Settings), and View Online and Version History (File tab › Online Options), for files in a folder OneDrive syncs from OneDrive or SharePoint. These open OneDrive's own dialogs, so the app needs no sign-in. Unsaved changes are saved first
+- Files opened with SharePoint's Open in app. If the library is synced, OneDrive opens the file in your synced folder. If not, it opens a temporary copy that it deletes later, so Open Recent does not list the file: use Open in app again. Rename is greyed out for a temporary copy, and Save As and Export As start in a lasting folder; a file saved elsewhere does not update the one in SharePoint
+- Open Parent Folder (File tab › Open): opens File Explorer at the open file, wherever it is stored
+- Mermaid diagrams drawn in the Visual Editor, in the page's light or dark colors, without their source. Select a diagram to see the Diagram tab (Edit Diagram, Delete Diagram, and Export Diagram, which saves the diagram alone as a PNG, JPEG, SVG or a one-page PDF sized to it; the SVG has its colors written plainly, so Word and other programs show it as the page does); Edit Diagram, Enter or a double-click opens a panel beside the document (the page narrows to make room) with a form for flowcharts: a title and description for screen readers, the direction, and each step's text and shape with the steps it connects to ("Connect to…", "Add next step"). Each change is made in the document as you go, and the diagram on the page is redrawn as you type. The page can still be used while the panel is open; selecting another diagram brings it into the panel, and Done or Esc closes it. Other kinds of diagram are changed in the panel's Mermaid source, or in the Markdown view. Insert › Diagram starts a flowchart and opens the panel. A mistake in the source is shown by line, and the last good drawing stays until it is fixed. Exports (Word, OpenDocument, HTML and PDF) have them as pictures too, with their accTitle and accDescr as alt text; in a PDF each is a picture tagged as a figure placed as a block, with the bounding box PDF/UA checkers ask for
 - Can be set as the default app for Markdown files (Settings)
 - Built in Rust with Windows native WebUI3. Supports Light/Dark themes and Windows color
 - Document canvas uses WebView2 for best speed and compatibility with SharePoint format (I tried to use all native WinUI controls and it was slow and glitchy. Just FYI).
@@ -38,15 +43,15 @@ These planned features have yet to be explored so they may not be feasible to im
 
 - [ ] Local Document management and quick linking
 - [ ] Direct connection to SharePoint Document library
-- [ ] Mermaid diagram rendering within the Visual Editor
 
 ## Known limitations of this version
 
-- Mermaid diagrams and equations are edited as source text. There is no rendered preview yet.
+- Equations are edited as source text. There is no rendered preview yet.
+- Mermaid diagrams are drawn with Mermaid 13, which may differ from the version SharePoint uses.
 - The right-click menu is the page's own, with the paragraph styles added to it as plain names. They are not offered in tables or code.
 - Table column alignment (`:---:`) is kept but not shown, and a column added on the page has none.
 - In the Markdown view, a replacement across more than 200 lines can't be undone.
-- The status bar has no messages besides the word count; problems (a file that could not be saved, for example) show in a bar above the page until closed.
+- The status bar has no messages besides the word count. Its buttons are Document Properties, Switch Background, Page Width and the Visual and Markdown views, with the zoom; problems (a file that could not be saved, for example) show in a bar above the page until closed.
 - Pasting keeps only formatting Markdown supports; anything else is dropped as it is pasted.
 - Dialogs follow the Windows theme, so they're dark in dark mode while the page stays light (unless View › Switch Background is on).
 - Space before and after paragraphs can't be set: Markdown has no way to store it, and SharePoint applies its own spacing when it shows the page.

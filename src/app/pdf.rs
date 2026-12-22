@@ -30,6 +30,9 @@ pub struct Printing {
     title: String,
     /// Where the HTML is; it goes when the PDF is done.
     folder: Arc<Folder>,
+    /// The paper, in inches, with no margins: for a diagram alone (see `export_diagram`). None:
+    /// Letter, with the margins of an exported document.
+    paper: Option<(f64, f64)>,
     view: Option<CoreWebView2Controller>,
     _events: Vec<EventRevoker>,
 }
@@ -48,6 +51,7 @@ impl Editor {
         &mut self,
         pandoc: Pandoc,
         markdown: String,
+        diagrams: pandoc::Diagrams,
         target: PathBuf,
         context: &ComponentContext<Self>,
     ) {
@@ -57,7 +61,7 @@ impl Editor {
             let title = crate::markdown::about(&markdown).title.unwrap_or_else(|| {
                 target.file_stem().unwrap_or_default().to_string_lossy().into_owned()
             });
-            let prepared = pandoc::print_html(&pandoc, &markdown, &theme, &target)
+            let prepared = pandoc::print_html(&pandoc, &markdown, &diagrams, &theme, &target)
                 .map(|(folder, notes)| (Arc::new(folder), notes, title));
             Msg::PdfPrepared(target, prepared)
         }));
@@ -70,6 +74,17 @@ impl Editor {
         prepared: Result<Prepared, String>,
         context: &ComponentContext<Self>,
     ) {
+        self.print_prepared(target, prepared, None, context);
+    }
+
+    /// Prints HTML that is made, on `paper` (see `Printing::paper`).
+    pub(super) fn print_prepared(
+        &mut self,
+        target: PathBuf,
+        prepared: Result<Prepared, String>,
+        paper: Option<(f64, f64)>,
+        context: &ComponentContext<Self>,
+    ) {
         let (folder, notes, title) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => return self.exported(target, Err(error)),
@@ -79,6 +94,7 @@ impl Editor {
             notes,
             title,
             folder,
+            paper,
             view: None,
             _events: Vec::new(),
         });
@@ -240,7 +256,7 @@ impl Printing {
         let view = self.view.as_ref().ok_or_else(windows_core::Error::empty)?;
         // The paper and margins of exported Word documents (see tools/word-reference.ps1), in
         // inches. The browser's own header and footer would have the page's address.
-        let options = json!({
+        let mut options = json!({
             "paperWidth": 8.5,
             "paperHeight": 11,
             "marginTop": 0.5,
@@ -253,6 +269,15 @@ impl Printing {
             "generateTaggedPDF": true,
             "generateDocumentOutline": true,
         });
+        // A diagram alone: the paper is its own size (the page has its margin), and one page.
+        if let Some((width, height)) = self.paper {
+            for side in ["marginTop", "marginBottom", "marginLeft", "marginRight"] {
+                options[side] = json!(0);
+            }
+            options["paperWidth"] = json!(width);
+            options["paperHeight"] = json!(height);
+            options["pageRanges"] = json!("1");
+        }
         view.CoreWebView2()?
             .CallDevToolsProtocolMethodAsync("Page.printToPDF", &options.to_string())?
             .when(move |reply| {
@@ -281,7 +306,7 @@ fn read_pdf(reply: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "WebView2 did not return a PDF".to_string())
 }
 
-fn from_base64(text: &str) -> Option<Vec<u8>> {
+pub(super) fn from_base64(text: &str) -> Option<Vec<u8>> {
     let text = text.trim_end_matches('=');
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     let (mut bits, mut count) = (0u32, 0);

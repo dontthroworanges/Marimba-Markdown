@@ -65,11 +65,35 @@ pub struct PictureFile {
     pub size: Option<(u32, u32)>,
 }
 
+/// A Mermaid diagram drawn as a picture: its file (or `data:` address), the size to show it at in
+/// pixels, if it is to be given one, and what it shows, for those who cannot see it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiagramFile {
+    pub name: String,
+    pub size: Option<(u32, u32)>,
+    pub alt: String,
+}
+
 /// The addresses of the pictures on the page, each once, in order.
 pub fn pictures(source: &str) -> Vec<String> {
     let mut writer = Writer::default();
     writer.document(source);
     writer.wanted
+}
+
+/// The sources of the Mermaid diagrams on the page (code blocks in `mermaid`), each once, in
+/// order, as `to_pandoc` looks them up.
+pub fn diagrams(source: &str) -> Vec<String> {
+    let mut writer = Writer::default();
+    writer.document(source);
+    writer.wanted_diagrams
+}
+
+/// A code block's language says it is a Mermaid diagram, as the editor reads it.
+fn is_mermaid(info: &str) -> bool {
+    info.split_whitespace()
+        .next()
+        .is_some_and(|language| language.eq_ignore_ascii_case("mermaid"))
 }
 
 /// A heading, and where it is in an exported page.
@@ -90,16 +114,19 @@ pub fn places(source: &str) -> Vec<Place> {
 }
 
 /// The page as a Pandoc document. `files` has the file for each picture there is one for, by the
-/// picture's address; the others become links. The document names no other files.
+/// picture's address; the others become links. `diagrams` has the picture of each Mermaid diagram
+/// that was drawn, by its source; the others stay code. The document names no other files.
 pub fn to_pandoc(
     source: &str,
     format: ExportFormat,
     files: &HashMap<String, PictureFile>,
+    diagrams: &HashMap<String, DiagramFile>,
 ) -> Value {
     let mut writer = Writer {
         word: format == ExportFormat::Word,
         pdf: format == ExportFormat::Pdf,
         files: files.clone(),
+        diagrams: diagrams.clone(),
         ..Writer::default()
     };
     let blocks = writer.document(source);
@@ -114,7 +141,7 @@ pub fn to_pandoc(
 fn metadata(properties: &Properties, has_title: bool) -> Value {
     /// What Pandoc would print on the page or take as a setting, and the app's own properties:
     /// the dictionary and the theme (also as they were named before).
-    const NOT_PROPERTIES: [&str; 23] = [
+    const NOT_PROPERTIES: [&str; 24] = [
         "abstract",
         "abstract-title",
         "author",
@@ -133,6 +160,7 @@ fn metadata(properties: &Properties, has_title: bool) -> Value {
         "lof",
         "lot",
         "marimbamarkdowndictionary",
+        "marimbamarkdownproptemplate",
         "marimbamarkdowntheme",
         "nocite",
         "references",
@@ -181,6 +209,8 @@ struct Writer {
     pdf: bool,
     files: HashMap<String, PictureFile>,
     wanted: Vec<String>,
+    diagrams: HashMap<String, DiagramFile>,
+    wanted_diagrams: Vec<String>,
     anchors: Anchorizer,
     places: Vec<Place>,
     /// There is a Heading 1.
@@ -257,6 +287,27 @@ impl Writer {
                     None => words(line),
                 };
                 out.push(node("Para", json!(inlines)));
+            }
+            // Drawn, as SharePoint shows it, if it could be.
+            NodeValue::CodeBlock(code) if is_mermaid(&code.info) => {
+                if !self.wanted_diagrams.contains(&code.literal) {
+                    self.wanted_diagrams.push(code.literal.clone());
+                }
+                match self.diagrams.get(&code.literal) {
+                    Some(drawn) => {
+                        let size = match drawn.size {
+                            Some((width, height)) => json!([
+                                ["width", format!("{width}px")],
+                                ["height", format!("{height}px")],
+                            ]),
+                            None => json!([]),
+                        };
+                        let attributes = json!(["", ["diagram"], size]);
+                        let image = json!([attributes, words(&drawn.alt), [drawn.name, ""]]);
+                        out.push(node("Para", json!([node("Image", image)])));
+                    }
+                    None => out.push(code_block(&code.literal)),
+                }
             }
             // Without its language, which Pandoc would color the code by.
             NodeValue::CodeBlock(code) => out.push(code_block(&code.literal)),
@@ -499,7 +550,7 @@ mod tests {
     use super::*;
 
     fn convert(source: &str) -> Value {
-        to_pandoc(source, ExportFormat::Word, &HashMap::new())["blocks"].take()
+        to_pandoc(source, ExportFormat::Word, &HashMap::new(), &HashMap::new())["blocks"].take()
     }
 
     /// The words in a converted document, for checking what is in it.
@@ -597,13 +648,43 @@ mod tests {
             size: Some((320, 160)),
         };
         let files = HashMap::from([("https://x/a_b_c.png".into(), file)]);
-        let document = to_pandoc(source, ExportFormat::Word, &files);
+        let document = to_pandoc(source, ExportFormat::Word, &files, &HashMap::new());
         let image = &document["blocks"][0]["c"][0];
         assert_eq!(image["t"], "Image");
         assert_eq!(image["c"][2][0], "picture1.png");
         assert_eq!(text(&image["c"][1]), "An A");
         let size = json!([["width", "320px"], ["height", "160px"]]);
         assert_eq!(image["c"][0][2], size);
+    }
+
+    #[test]
+    fn diagrams_are_drawn_if_they_could_be() {
+        let flow = "flowchart LR\n  A --> B\n";
+        let source = format!(
+            "```mermaid\n{flow}```\n\n```Mermaid\n{flow}```\n\n```mermaid\nbroken\n```\n\n```rust\nfn a() {{}}\n```\n"
+        );
+        assert_eq!(diagrams(&source), [flow, "broken\n"]);
+        // None drawn: all code.
+        let kinds = |blocks: &Value| -> Vec<String> {
+            let blocks = blocks.as_array().unwrap();
+            blocks.iter().map(|block| block["t"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(kinds(&convert(&source)), ["CodeBlock"; 4]);
+        let drawn = DiagramFile {
+            name: "diagram1.png".into(),
+            size: Some((600, 200)),
+            alt: "Flowchart diagram".into(),
+        };
+        let diagrams = HashMap::from([(flow.to_string(), drawn)]);
+        let document = to_pandoc(&source, ExportFormat::Word, &HashMap::new(), &diagrams);
+        let blocks = &document["blocks"];
+        assert_eq!(kinds(blocks), ["Para", "Para", "CodeBlock", "CodeBlock"]);
+        let image = &blocks[0]["c"][0];
+        assert_eq!(image["t"], "Image");
+        assert_eq!(image["c"][0], json!(["", ["diagram"], [["width", "600px"], ["height", "200px"]]]));
+        assert_eq!(text(&image["c"][1]), "Flowchart diagram");
+        assert_eq!(image["c"][2][0], "diagram1.png");
+        assert_eq!(blocks[2]["c"][1], "broken");
     }
 
     #[test]
@@ -650,7 +731,7 @@ mod tests {
 
     #[test]
     fn dividers_are_the_formats_own() {
-        let kind = |format| to_pandoc("a\n\n---\n", format, &HashMap::new())["blocks"][1]["t"].take();
+        let kind = |format| to_pandoc("a\n\n---\n", format, &HashMap::new(), &HashMap::new())["blocks"][1]["t"].take();
         assert_eq!(kind(ExportFormat::Word), "Div");
         assert_eq!(kind(ExportFormat::Html), "HorizontalRule");
     }
@@ -659,7 +740,7 @@ mod tests {
     fn a_pdf_has_no_links_to_files_beside_it() {
         let links = |format| {
             let source = "[a](b.md) [c](/d) [e](#f) [g](https://h/) [i](mailto:j@k.example)";
-            let json = to_pandoc(source, format, &HashMap::new()).to_string();
+            let json = to_pandoc(source, format, &HashMap::new(), &HashMap::new()).to_string();
             json.matches("\"t\":\"Link\"").count()
         };
         assert_eq!(links(ExportFormat::Html), 5);
@@ -682,14 +763,15 @@ mod tests {
     #[test]
     fn the_title_is_not_printed_twice() {
         let meta = |source: &str| {
-            to_pandoc(source, ExportFormat::Word, &HashMap::new())["meta"].take()
+            to_pandoc(source, ExportFormat::Word, &HashMap::new(), &HashMap::new())["meta"].take()
         };
-        let front = "---\ntitle: 'It''s'\nowner: IT\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: Blue\n---\n\n";
+        let front = "---\ntitle: 'It''s'\nowner: IT\nMarimbaMarkdownDictionary: Contoso\nMarimbaMarkdownTheme: Blue\nMarimbaMarkdownPropTemplate: KB\n---\n\n";
         let untitled = meta(&format!("{front}Text"));
         assert_eq!(untitled["title"]["c"], "It's");
         assert_eq!(untitled["owner"]["c"], "IT");
         assert!(untitled.get("MarimbaMarkdownDictionary").is_none());
         assert!(untitled.get("MarimbaMarkdownTheme").is_none());
+        assert!(untitled.get("MarimbaMarkdownPropTemplate").is_none());
         assert!(meta(&format!("{front}# Page")).get("title").is_none());
     }
 }

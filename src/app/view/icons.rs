@@ -7,6 +7,12 @@
 pub const UNDO: &str = "\u{F199}";
 /// Fluent `arrow_redo`.
 pub const REDO: &str = "\u{F16E}";
+/// Fluent `clipboard_paste`.
+pub const PASTE: &str = "\u{F2D5}";
+/// Fluent `cut`.
+pub const CUT: &str = "\u{F33A}";
+/// Fluent `copy`.
+pub const COPY: &str = "\u{F32B}";
 /// Fluent `text_bold`.
 pub const BOLD: &str = "\u{F7A4}";
 /// Fluent `text_italic`.
@@ -101,12 +107,12 @@ pub const EXPORT: &str = "\u{E4E6}";
 pub const IMPORT: &str = "\u{E4E0}";
 /// Fluent `text_font`.
 pub const THEMES: &str = "\u{F7E4}";
+/// Fluent `tag_multiple`.
+pub const TEMPLATES: &str = "\u{EC7E}";
 /// Fluent `share`.
 pub const SHARE: &str = "\u{F6AF}";
-/// Fluent `cloud`.
-pub const VIEW_ONLINE: &str = "\u{F2E4}";
-/// Fluent `document_bullet_list_clock`.
-pub const VERSION_HISTORY: &str = "\u{E4E9}";
+/// Fluent `cloud_database`.
+pub const ONLINE: &str = "\u{F0112}";
 /// Fluent `accessibility_checkmark`.
 pub const ACCESSIBILITY: &str = "\u{E003}";
 /// Fluent `markdown`.
