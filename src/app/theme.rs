@@ -1,4 +1,5 @@
-//! Light and dark themes, and the accent colors the app picks itself.
+//! Light and dark themes, the accent color (Windows' or one chosen in Settings › Appearance), and
+//! the colors the app picks itself.
 //!
 //! Most of the window follows the theme through WinUI theme brushes (`Brush::Theme`), which XAML
 //! resolves for each element. A few colors have to be picked here instead: the title and tab
@@ -26,6 +27,75 @@ pub const THEMES: [(&str, ThemeChoice); 3] = [
     ("Dark", ThemeChoice::Dark),
 ];
 
+/// Settings › Appearance › Accent color: Windows', or one of `ACCENTS`.
+pub const ACCENT_CHOICES: [&str; 2] = ["Use Windows accent color", "Custom"];
+
+/// The 48 "Windows colors", in the order Windows Settings shows them.
+#[rustfmt::skip]
+pub const ACCENTS: [(&str, Color); 48] = [
+    ("Yellow gold", Color::rgb(0xFF, 0xB9, 0x00)),
+    ("Gold", Color::rgb(0xFF, 0x8C, 0x00)),
+    ("Orange bright", Color::rgb(0xF7, 0x63, 0x0C)),
+    ("Orange dark", Color::rgb(0xCA, 0x50, 0x10)),
+    ("Rust", Color::rgb(0xDA, 0x3B, 0x01)),
+    ("Pale rust", Color::rgb(0xEF, 0x69, 0x50)),
+    ("Brick red", Color::rgb(0xD1, 0x34, 0x38)),
+    ("Mod red", Color::rgb(0xFF, 0x43, 0x43)),
+    ("Pale red", Color::rgb(0xE7, 0x48, 0x56)),
+    ("Red", Color::rgb(0xE8, 0x11, 0x23)),
+    ("Rose bright", Color::rgb(0xEA, 0x00, 0x5E)),
+    ("Rose", Color::rgb(0xC3, 0x00, 0x52)),
+    ("Plum light", Color::rgb(0xE3, 0x00, 0x8C)),
+    ("Plum", Color::rgb(0xBF, 0x00, 0x77)),
+    ("Orchid light", Color::rgb(0xC2, 0x39, 0xB3)),
+    ("Orchid", Color::rgb(0x9A, 0x00, 0x89)),
+    ("Navy blue", Color::rgb(0x00, 0x78, 0xD4)),
+    ("Navy blue dark", Color::rgb(0x00, 0x63, 0xB1)),
+    ("Purple shadow", Color::rgb(0x8E, 0x8C, 0xD8)),
+    ("Purple shadow dark", Color::rgb(0x6B, 0x69, 0xD6)),
+    ("Iris pastel", Color::rgb(0x87, 0x64, 0xB8)),
+    ("Iris spring", Color::rgb(0x74, 0x4D, 0xA9)),
+    ("Violet red light", Color::rgb(0xB1, 0x46, 0xC2)),
+    ("Violet red", Color::rgb(0x88, 0x17, 0x98)),
+    ("Cool blue bright", Color::rgb(0x00, 0x99, 0xBC)),
+    ("Cool blue", Color::rgb(0x2D, 0x7D, 0x9A)),
+    ("Seafoam", Color::rgb(0x00, 0xB7, 0xC3)),
+    ("Seafoam teal", Color::rgb(0x03, 0x83, 0x87)),
+    ("Mint light", Color::rgb(0x00, 0xB2, 0x94)),
+    ("Mint dark", Color::rgb(0x01, 0x85, 0x74)),
+    ("Turf green", Color::rgb(0x00, 0xCC, 0x6A)),
+    ("Sport green", Color::rgb(0x10, 0x89, 0x3E)),
+    ("Gray", Color::rgb(0x7A, 0x75, 0x74)),
+    ("Gray brown", Color::rgb(0x5D, 0x5A, 0x58)),
+    ("Steel blue", Color::rgb(0x68, 0x76, 0x8A)),
+    ("Metal blue", Color::rgb(0x51, 0x5C, 0x6B)),
+    ("Pale moss", Color::rgb(0x56, 0x7C, 0x73)),
+    ("Moss", Color::rgb(0x48, 0x68, 0x60)),
+    ("Meadow green", Color::rgb(0x49, 0x82, 0x05)),
+    ("Green", Color::rgb(0x10, 0x7C, 0x10)),
+    ("Overcast", Color::rgb(0x76, 0x76, 0x76)),
+    ("Storm", Color::rgb(0x4C, 0x4A, 0x48)),
+    ("Blue gray", Color::rgb(0x69, 0x79, 0x7E)),
+    ("Gray dark", Color::rgb(0x4A, 0x54, 0x59)),
+    ("Liddy green", Color::rgb(0x64, 0x7C, 0x64)),
+    ("Sage", Color::rgb(0x52, 0x5E, 0x54)),
+    ("Camouflage desert", Color::rgb(0x84, 0x75, 0x45)),
+    ("Camouflage", Color::rgb(0x7E, 0x73, 0x5F)),
+];
+
+/// WinUI's accent colors, which its accent brushes are made from (buttons, switches, links,
+/// selection marks): each one's resource key, how far a chosen color is blended towards white
+/// (above 0) or black (below 0) for it, and Windows' own shade.
+const SHADES: [(&str, f64, native::UIColorType); 7] = [
+    ("SystemAccentColor", 0.0, native::UIColorType::Accent),
+    ("SystemAccentColorLight1", 0.25, native::UIColorType::AccentLight1),
+    ("SystemAccentColorLight2", 0.5, native::UIColorType::AccentLight2),
+    ("SystemAccentColorLight3", 0.7, native::UIColorType::AccentLight3),
+    ("SystemAccentColorDark1", -0.2, native::UIColorType::AccentDark1),
+    ("SystemAccentColorDark2", -0.4, native::UIColorType::AccentDark2),
+    ("SystemAccentColorDark3", -0.6, native::UIColorType::AccentDark3),
+];
+
 /// Windows' default accent blue, used if the accent color cannot be read.
 const DEFAULT_ACCENT: Color = Color::rgb(0x00, 0x78, 0xD4);
 /// The Mica backdrop's base tone in each theme (before the wallpaper tints it), for the
@@ -43,7 +113,7 @@ const DARK_RIBBON: Color = Color::rgb(0x28, 0x28, 0x28);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Palette {
     pub dark: bool,
-    /// The Windows accent color.
+    /// The accent color.
     pub band: Color,
     /// What the title and tabs sit on: the Mica backdrop's tone.
     pub band_seen: Color,
@@ -153,21 +223,59 @@ pub fn watch_colors(changed: impl Fn() + 'static) -> Result<()> {
     Ok(())
 }
 
+/// One of Windows' own colors (Settings › Personalization › Colors).
+fn system_color(kind: native::UIColorType) -> Result<Color> {
+    let settings: native::UISettings =
+        windows_core::factory::<native::UISettings, windows_core::imp::IGenericFactory>()?
+            .ActivateInstance()?;
+    let color = settings.cast::<native::IUISettings3>()?.GetColorValue(kind)?;
+    Ok(Color::rgb(color.r, color.g, color.b))
+}
+
 /// The user's Windows accent color (Settings › Personalization › Colors).
 pub fn system_accent() -> Color {
-    let read = || -> Result<Color> {
-        let settings: native::UISettings =
-            windows_core::factory::<native::UISettings, windows_core::imp::IGenericFactory>()?
-                .ActivateInstance()?;
-        let color = settings
-            .cast::<native::IUISettings3>()?
-            .GetColorValue(native::UIColorType::Accent)?;
-        Ok(Color::rgb(color.r, color.g, color.b))
-    };
-    read().unwrap_or_else(|error| {
+    system_color(native::UIColorType::Accent).unwrap_or_else(|error| {
         crate::log::log!("could not read the accent color: {error:?}");
         DEFAULT_ACCENT
     })
+}
+
+/// Gives WinUI's controls the accent color `chosen`, or Windows'. Done before the window opens,
+/// that is all; later, the window's theme has to change and change back for the controls to look
+/// their colors up again (see `Editor::update_accent`).
+pub fn apply_accent(chosen: Option<Color>) {
+    let colors: Vec<(&str, Color)> = SHADES
+        .iter()
+        .filter_map(|&(key, amount, kind)| {
+            let color = match chosen {
+                Some(color) => shade(color, amount),
+                None => system_color(kind).ok()?,
+            };
+            Some((key, color))
+        })
+        .collect();
+    if let Err(error) = windows_reactor::set_app_colors(&colors) {
+        crate::log::log!("could not set the accent color: {error}");
+    }
+}
+
+/// The color "Custom" starts from: Windows' accent if it is one of `ACCENTS`, as in Windows
+/// Settings, or Windows' default blue.
+pub fn first_custom_accent(system: Color) -> Color {
+    if ACCENTS.iter().any(|&(_, color)| color == system) {
+        system
+    } else {
+        DEFAULT_ACCENT
+    }
+}
+
+/// "#RRGGBB", as the settings file has the accent color.
+pub fn color_text(color: Color) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b)
+}
+
+pub fn parse_color(text: &str) -> Option<Color> {
+    crate::themes::parse_color(text).map(|[r, g, b]| Color::rgb(r, g, b))
 }
 
 /// Colors the window's minimize, maximize and close buttons to sit on the band. `element` is any
@@ -249,6 +357,12 @@ const fn with_alpha(color: Color, alpha: u8) -> Color {
     Color::argb(alpha, color.r, color.g, color.b)
 }
 
+/// `color` blended towards white (`amount` above 0) or black (below 0).
+fn shade(color: Color, amount: f64) -> Color {
+    let target = if amount > 0.0 { 255 } else { 0 };
+    mix(color, Color::rgb(target, target, target), amount.abs())
+}
+
 /// `from` moved `amount` (0–1) of the way towards `to`.
 fn mix(from: Color, to: Color, amount: f64) -> Color {
     let channel =
@@ -270,6 +384,29 @@ mod tests {
         assert_eq!(light.band_fill, Color::transparent());
         assert_eq!(light.on_band, LIGHT_TEXT);
         assert_eq!(Palette::new(true, DEFAULT_ACCENT).on_band, DARK_TEXT);
+    }
+
+    #[test]
+    fn an_accent_is_shaded_towards_white_and_black() {
+        let blue = Color::rgb(0x00, 0x78, 0xD4);
+        assert_eq!(shade(blue, 0.0), blue);
+        assert_eq!(shade(blue, 0.5), Color::rgb(0x80, 0xBC, 0xEA));
+        assert_eq!(shade(blue, -0.5), Color::rgb(0x00, 0x3C, 0x6A));
+    }
+
+    #[test]
+    fn every_accent_survives_the_settings_file() {
+        for (name, color) in ACCENTS {
+            assert_eq!(parse_color(&color_text(color)), Some(color), "{name}");
+        }
+        assert_eq!(parse_color("blue"), None);
+    }
+
+    #[test]
+    fn a_custom_accent_starts_from_windows_when_it_can() {
+        let rust = Color::rgb(0xDA, 0x3B, 0x01);
+        assert_eq!(first_custom_accent(rust), rust);
+        assert_eq!(first_custom_accent(Color::rgb(1, 2, 3)), DEFAULT_ACCENT);
     }
 
     #[test]

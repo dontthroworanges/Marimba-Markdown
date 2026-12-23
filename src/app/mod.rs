@@ -61,6 +61,10 @@ pub const RIBBON_LAYOUTS: [(&str, RibbonLayout); 2] = [
     ("Single Line Ribbon", RibbonLayout::SingleLine),
 ];
 
+/// How long the window shows its other theme when the accent color changes (see
+/// `Editor::update_accent`), and the longest to wait for it to be shown.
+const ACCENT_FLIP_TIME: std::time::Duration = std::time::Duration::from_millis(50);
+const ACCENT_FLIP_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long the "Saved" tag shows after a save.
 const SAVED_TAG_TIME: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -154,6 +158,39 @@ impl InlineCommand {
         }
     }
 }
+
+/// Home › Font › Change Case: Word's choices, for the selected text or the word at the cursor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TextCase {
+    Sentence,
+    Lower,
+    Upper,
+    /// Capitalize Each Word.
+    Title,
+    Toggle,
+}
+
+impl TextCase {
+    /// The page's name for it (see `inCase` in `web/editor.js`).
+    fn name(self) -> &'static str {
+        match self {
+            Self::Sentence => "sentence",
+            Self::Lower => "lower",
+            Self::Upper => "upper",
+            Self::Title => "title",
+            Self::Toggle => "toggle",
+        }
+    }
+}
+
+/// The choices in Home › Font › Change Case's menu, each written in its own case as in Word.
+pub const CASE_MENU: [(&str, TextCase); 5] = [
+    ("Sentence case.", TextCase::Sentence),
+    ("lowercase", TextCase::Lower),
+    ("UPPERCASE", TextCase::Upper),
+    ("Capitalize Each Word", TextCase::Title),
+    ("tOGGLE cASE", TextCase::Toggle),
+];
 
 /// The formatting where the cursor is, as the page reports it, for the ribbon.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -438,6 +475,11 @@ pub enum Command {
     /// Home › Clipboard: cut, copy or paste in the page.
     Clipboard(ClipboardCommand),
     Inline(InlineCommand),
+    /// Home › Font › Change Case.
+    ChangeCase(TextCase),
+    /// Home › Font › Clear Formatting: the selected text as plain paragraphs, with the lines of
+    /// text pasted from a PDF joined.
+    ClearFormatting,
     Kind(ParagraphKind),
     List(ListKind),
     ToggleDone,
@@ -612,7 +654,7 @@ pub enum Msg {
     /// The pointer moved onto this row of File › Open recent's list (its X shows), or off it.
     RecentHover(usize),
     RecentLeft(usize),
-    /// A file or Clear list chosen in File › Open recent's list: the list closes, then it runs.
+    /// A file chosen in File › Open recent's list: the list closes, then it opens.
     RecentChosen(Command),
     /// A choice in File › Export As, by label.
     Export(String),
@@ -625,6 +667,8 @@ pub enum Msg {
     PasteMenu(String),
     /// A choice in Home › Theme's menu, by label: a text theme, or Theme Manager.
     ThemeMenu(String),
+    /// A choice in Home › Font › Change Case's menu, by label (see `CASE_MENU`).
+    CaseMenu(String),
     /// A choice in one of Table Layout's menus, by label (see `TABLE_MENUS`).
     TableMenu(String),
     /// A choice in the Share button's menu, by label (see `cloud::SHARE_MENU`).
@@ -633,8 +677,14 @@ pub enum Msg {
     CloudDone(cloud::Action, Result<(), String>),
     /// The file that OneDrive's temporary copy (the first path) is of was looked for.
     OriginalFound(PathBuf, Option<PathBuf>),
-    /// A choice in View › Theme.
+    /// A choice in View › Theme, or Settings › Appearance › App theme.
     ThemeChosen(Option<usize>),
+    /// Settings › Appearance › Accent color: by index in `theme::ACCENT_CHOICES`, and one of the
+    /// Windows colors under it.
+    AccentChoice(Option<usize>),
+    AccentColor(Color),
+    /// The window has shown its other theme for long enough (see `Editor::update_accent`).
+    AccentShown,
     /// The status bar zoom slider moved (its position, 0 to 100).
     ZoomSlider(f64),
     /// A percentage picked in the View tab's zoom box.
@@ -986,6 +1036,8 @@ pub enum SettingsCategory {
     /// The open document's properties; the rest is about the app.
     Properties,
     Options,
+    /// The app's own look: light or dark, and its accent color.
+    Appearance,
     /// The text themes: fonts, colors, weights and sizes of headings and paragraphs.
     Themes,
     /// Sets of document properties to apply to documents.
@@ -997,9 +1049,10 @@ pub enum SettingsCategory {
 pub const TEMPLATES_TAG: &str = "templates";
 
 /// Settings' categories: tag, name and category.
-pub const SETTINGS_CATEGORIES: [(&str, &str, SettingsCategory); 5] = [
+pub const SETTINGS_CATEGORIES: [(&str, &str, SettingsCategory); 6] = [
     ("properties", "Document Properties", SettingsCategory::Properties),
     ("options", "Options", SettingsCategory::Options),
+    ("appearance", "Appearance", SettingsCategory::Appearance),
     ("themes", "Theme Manager", SettingsCategory::Themes),
     (TEMPLATES_TAG, "Property Templates", SettingsCategory::Templates),
     ("about", "About", SettingsCategory::About),
@@ -1256,8 +1309,13 @@ pub struct Editor {
     /// Whether the window has reported its theme yet: the first report is the theme it
     /// opened in, which leaves the page's background as it was saved.
     scheme_known: bool,
-    /// The Windows accent color, for the title band.
+    /// The accent color in use, for the title band: Windows', or the one chosen.
     accent: Color,
+    /// Settings › Appearance: an accent color of the app's own.
+    accent_choice: Option<Color>,
+    /// While the window shows its other theme for a moment, so that its controls take up a new
+    /// accent color (see `update_accent`): the wait for it to end.
+    accent_flip: Option<ComponentTask>,
     /// The palette the caption buttons were last colored for, once that has succeeded.
     captions: Rc<std::cell::Cell<Option<theme::Palette>>>,
     /// View › Switch Background: the page is dark.
@@ -1426,6 +1484,9 @@ impl Component for Editor {
         if path.is_none() {
             themes.use_default();
         }
+        // Before the window opens, as its controls look their colors up then.
+        let accent_choice = saved.accent.as_deref().and_then(theme::parse_color);
+        theme::apply_accent(accent_choice);
         let close_guard = Rc::new(CloseGuard {
             settings: std::cell::RefCell::new(saved.clone()),
             ..CloseGuard::default()
@@ -1596,7 +1657,9 @@ impl Component for Editor {
             problem: None,
             scheme: ColorScheme::Light,
             scheme_known: false,
-            accent: theme::system_accent(),
+            accent: accent_choice.unwrap_or_else(theme::system_accent),
+            accent_choice,
+            accent_flip: None,
             captions: Rc::default(),
             self_test: std::env::var_os("KB_SELF_TEST").map(|output| SelfTest {
                 output: PathBuf::from(output),
@@ -1973,7 +2036,11 @@ impl Editor {
             Msg::ThemeSize(index, size) => self.set_theme_size(index, size),
             Msg::ThemeColor(index, color) => self.set_theme_color(index, color),
             Msg::ResetThemeStyle(index) => self.reset_theme_style(index),
-            Msg::ColorsChanged => self.accent = theme::system_accent(),
+            Msg::ColorsChanged => self.follow_system_accent(context),
+            // Only for a moment (see `update_accent`): not a theme for the page to follow.
+            Msg::ColorScheme(scheme) if self.accent_flip.is_some() && scheme != self.scheme => {
+                self.end_accent_flip(ACCENT_FLIP_TIME, context);
+            }
             Msg::ColorScheme(scheme) => {
                 // When the window's theme changes (View › Theme, or Windows' app mode while
                 // following it), the page's background follows it: dark in the dark theme,
@@ -1985,8 +2052,19 @@ impl Editor {
                 self.scheme_known = true;
                 self.scheme = scheme;
                 // The accent may have changed with the theme in Settings; read it again.
-                self.accent = theme::system_accent();
+                self.follow_system_accent(context);
             }
+            Msg::AccentChoice(Some(index)) => {
+                let choice = match (index, self.accent_choice) {
+                    (0, _) => None,
+                    (_, None) => Some(theme::first_custom_accent(self.accent)),
+                    (_, chosen) => chosen,
+                };
+                self.choose_accent(choice, context);
+            }
+            Msg::AccentChoice(None) => {}
+            Msg::AccentColor(color) => self.choose_accent(Some(color), context),
+            Msg::AccentShown => self.accent_flip = None,
             Msg::ThemeChosen(Some(index)) => {
                 if let Some(&(_, choice)) = theme::THEMES.get(index) {
                     self.run(Command::Theme(choice));
@@ -2009,6 +2087,11 @@ impl Editor {
                     .find(|(name, _)| label.ends_with(name))
                 {
                     self.ribbon_layout = layout;
+                }
+            }
+            Msg::CaseMenu(label) => {
+                if let Some(&(_, case)) = CASE_MENU.iter().find(|(name, _)| *name == label) {
+                    self.run(Command::ChangeCase(case));
                 }
             }
             Msg::TableMenu(label) => {
@@ -2282,7 +2365,7 @@ impl Editor {
             // The app's theme, which may differ from Windows': the page's scroll bars and
             // controls follow it.
             "windowDark": self.scheme == ColorScheme::Dark,
-            // Windows' accent, for outlines on the page.
+            // The accent color, for outlines on the page.
             "accent": format!("#{:02x}{:02x}{:02x}", self.accent.r, self.accent.g, self.accent.b),
         });
         if self.sent_settings.as_ref() != Some(&settings) {
@@ -2662,6 +2745,56 @@ impl Editor {
         theme::Palette::new(self.scheme == ColorScheme::Dark, self.accent)
     }
 
+    /// Settings › Appearance › Accent color: a color of the app's own, or Windows' (None).
+    fn choose_accent(&mut self, choice: Option<Color>, context: &ComponentContext<Self>) {
+        if choice != self.accent_choice {
+            self.accent_choice = choice;
+            self.update_accent(context);
+        }
+    }
+
+    /// Windows' colors may have changed: follows its accent, unless the app has one of its own.
+    fn follow_system_accent(&mut self, context: &ComponentContext<Self>) {
+        if self.accent_choice.is_none() && theme::system_accent() != self.accent {
+            self.update_accent(context);
+        }
+    }
+
+    /// Shows a new accent color. WinUI's controls only look their colors up again when the
+    /// theme changes, so the window goes to its other theme for a moment and back. The first has
+    /// to be drawn before the second, or WinUI takes the two for no change at all.
+    fn update_accent(&mut self, context: &ComponentContext<Self>) {
+        self.accent = self.accent_choice.unwrap_or_else(theme::system_accent);
+        theme::apply_accent(self.accent_choice);
+        // Already in its other theme, for a color chosen a moment ago: going back shows this one.
+        if self.accent_flip.is_none() {
+            // The wait starts once the window says it has changed; this is in case it never does.
+            self.end_accent_flip(ACCENT_FLIP_LIMIT, context);
+        }
+    }
+
+    fn end_accent_flip(&mut self, after: std::time::Duration, context: &ComponentContext<Self>) {
+        let wait = context.spawn_background(move |_| {
+            std::thread::sleep(after);
+            Msg::AccentShown
+        });
+        if let Some(last) = self.accent_flip.replace(wait) {
+            last.cancel();
+        }
+    }
+
+    /// The theme for the window: the one chosen, or its opposite while it shows that for a
+    /// moment (see `update_accent`).
+    pub(super) fn window_theme(&self) -> WindowTheme {
+        match (self.accent_flip.is_some(), self.scheme, self.theme) {
+            (true, ColorScheme::Dark, _) => WindowTheme::Light,
+            (true, _, _) => WindowTheme::Dark,
+            (_, _, theme::ThemeChoice::System) => WindowTheme::System,
+            (_, _, theme::ThemeChoice::Light) => WindowTheme::Light,
+            (_, _, theme::ThemeChoice::Dark) => WindowTheme::Dark,
+        }
+    }
+
     /// Saves the View tab's choices when they change, for the next session.
     fn remember_choices(&self) {
         // Not on every step of dragging the Document Editor's edge.
@@ -2680,6 +2813,7 @@ impl Editor {
         let next = settings::Settings {
             placement: settings.placement,
             theme,
+            accent: self.accent_choice.map(theme::color_text),
             ribbon,
             dark_page: self.dark_page,
             explorer_width: Some(self.navigation_width),
@@ -2853,7 +2987,10 @@ impl Editor {
                     self.rehook_recent_removes();
                 }
             }
-            Command::ClearRecent => self.recent = recent::clear(),
+            Command::ClearRecent => {
+                self.recent = recent::clear();
+                self.recent_hover = None;
+            }
             Command::Save => self.save(false, None),
             Command::About => self.settings = Some(SettingsCategory::About),
             Command::TextTheme(index) => self.choose_text_theme(Some(index)),
@@ -3005,6 +3142,10 @@ impl Editor {
                     Command::Undo => json!({ "name": "undo" }),
                     Command::Redo => json!({ "name": "redo" }),
                     Command::Inline(inline) => json!({ "name": "inline", "mark": inline.mark() }),
+                    Command::ClearFormatting => json!({ "name": "clearFormatting" }),
+                    Command::ChangeCase(case) => {
+                        json!({ "name": "changeCase", "to": case.name() })
+                    }
                     Command::Kind(kind) => match kind {
                         ParagraphKind::Normal => json!({ "name": "kind", "kind": "normal" }),
                         ParagraphKind::Heading(level) => {
@@ -3581,7 +3722,16 @@ impl Editor {
                         }
                         (_, Err(_)) => {
                             self.select(found.start, found.end, 0.33);
-                            self.edit(json!({ "name": "inline", "mark": "bold" }));
+                            // KB_SELF_TEST_CASE: Change Case instead of bold, by the page's
+                            // names: "sentence", "lower", "upper", "title" or "toggle".
+                            self.edit(match std::env::var("KB_SELF_TEST_CASE") {
+                                Ok(case) => json!({ "name": "changeCase", "to": case }),
+                                Err(_) => json!({ "name": "inline", "mark": "bold" }),
+                            });
+                            // KB_SELF_TEST_CLEAR: then Clear Formatting.
+                            if std::env::var_os("KB_SELF_TEST_CLEAR").is_some() {
+                                self.run(Command::ClearFormatting);
+                            }
                             // KB_SELF_TEST_UNDO: undo it again, which leaves nothing unsaved.
                             if std::env::var_os("KB_SELF_TEST_UNDO").is_some() {
                                 self.edit(json!({ "name": "undo" }));

@@ -35,11 +35,7 @@ impl Editor {
         theme::set_current(self.palette());
         context.window_title(self.title());
         let visuals = WindowVisuals::new()
-            .theme(match self.theme {
-                theme::ThemeChoice::System => WindowTheme::System,
-                theme::ThemeChoice::Light => WindowTheme::Light,
-                theme::ThemeChoice::Dark => WindowTheme::Dark,
-            })
+            .theme(self.window_theme())
             .backdrop(WindowBackdrop::Mica)
             .client_size(1280.0, 860.0);
         // Without the file (no APPDATA, or it cannot be written) the window keeps WinUI's icon.
@@ -377,10 +373,22 @@ impl Editor {
                 .set("ButtonBackgroundDisabled", theme::current().band_hover)
                 .set("ButtonBorderBrushDisabled", Color::transparent())
         };
-        // WinUI's DropDownButton, which draws its own chevron and opens the menu below it.
-        let button = DropDownButton::new()
+        // Each drawing sits off the middle of its box in the icon font, so is moved to line up
+        // with the middle of the button, with the same room at both ends and between the three.
+        // (WinUI's DropDownButton draws its own chevron, a pixel high, which can't be moved.)
+        let chevron = Viewbox::new()
+            .width(10.0)
+            .height(10.0)
+            .vertical_alignment(VerticalAlignment::Center)
+            .margin(moved(0.0, 1.0))
+            .slot(ViewboxSlot::Child, glyph(icons::CHEVRON_DOWN));
+        let icon = Border::new()
+            .margin(moved(0.0, 2.0))
+            .content(fluent_icon(icons::SHARE, 20.0));
+        let button = Button::new()
             .resource_overrides(resources)
             .is_enabled(self.synced)
+            .automation_name("Share")
             .min_width(0.0)
             // A little in from the top and bottom, so the fill does not touch the ribbon.
             // On the right, as far in as the right side of the close button's X (18 pixels
@@ -395,10 +403,12 @@ impl Editor {
                     .spacing(8.0)
                     .vertical_alignment(VerticalAlignment::Center)
                     .children((
-                        fluent_icon(icons::SHARE, 20.0),
+                        icon,
                         TextBlock::new()
                             .text("Share")
+                            .margin(moved(1.0, 0.0))
                             .vertical_alignment(VerticalAlignment::Center),
+                        chevron,
                     ))
                     .tooltip(tip),
             )
@@ -2238,6 +2248,11 @@ mod pane_tests {
 /// A heading style's short name for the Navigation pane: Heading 2 is "H2".
 fn heading_abbreviation(level: u8) -> String {
     format!("H{level}")
+}
+
+/// A margin that moves a view right and down without changing the room it takes.
+fn moved(right: f64, down: f64) -> Thickness {
+    Thickness::new(right, down, -right, -down)
 }
 
 /// The Share button's tooltip while it is greyed out.

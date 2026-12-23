@@ -59,6 +59,8 @@ impl Placement {
 pub struct Settings {
     pub placement: Option<Placement>,
     pub theme: Option<String>,
+    /// Settings › Appearance: the accent color, "#RRGGBB", if not Windows'.
+    pub accent: Option<String>,
     pub ribbon: Option<String>,
     pub dark_page: bool,
     pub explorer_width: Option<f64>,
@@ -109,6 +111,7 @@ impl Settings {
         take!(
             placement,
             theme,
+            accent,
             ribbon,
             dark_page,
             explorer_width,
@@ -144,6 +147,7 @@ impl Settings {
             match key.trim() {
                 "window" => settings.placement = Placement::parse(value),
                 "theme" => settings.theme = Some(value.to_string()),
+                "accent" => settings.accent = Some(value.to_string()),
                 "ribbon" => settings.ribbon = Some(value.to_string()),
                 "dark_page" => settings.dark_page = value == "1",
                 "explorer_width" => settings.explorer_width = value.parse().ok(),
@@ -168,6 +172,9 @@ impl Settings {
         }
         if let Some(theme) = &self.theme {
             text += &format!("theme={theme}\n");
+        }
+        if let Some(accent) = &self.accent {
+            text += &format!("accent={accent}\n");
         }
         if let Some(ribbon) = &self.ribbon {
             text += &format!("ribbon={ribbon}\n");
@@ -284,6 +291,7 @@ mod tests {
                 maximized: true,
             }),
             theme: Some("Dark".into()),
+            accent: Some("#DA3B01".into()),
             ribbon: Some("Classic Ribbon".into()),
             dark_page: true,
             explorer_width: Some(360.0),

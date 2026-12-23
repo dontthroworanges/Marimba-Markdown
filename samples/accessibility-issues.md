@@ -41,22 +41,29 @@ The heading after this paragraph is empty (warning).
 A table whose header row is blank (error):
 
 |  |  |
-|---|---|
+| --- | --- |
 | Laptop | Issued on day one |
 | Badge | Collect from reception |
 
 A table with one column that has no header (warning):
 
 | Item |  | Owner |
-|---|---|---|
+| --- | --- | --- |
 | Laptop | Issued on day one | IT |
 
 A table with a header row, which is not flagged:
 
 | Item | When |
-|---|---|
+| --- | --- |
 | Laptop | Issued on day one |
 
 ### Text theme colors
 
 The contrast check (error) looks at the active text theme, not the page. To see it, choose a theme in Home › Styles whose paragraph or heading color is light, such as #999999, then select Check again.
+
+```mermaid
+flowchart TD
+    accTitle: A new flowchart
+    A([Start]) --> B[First step]
+    B --> C([End])
+```

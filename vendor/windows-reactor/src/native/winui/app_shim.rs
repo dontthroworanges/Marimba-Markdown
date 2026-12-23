@@ -63,5 +63,42 @@ pub fn install_xaml_controls_resources(application: &Application) -> Result<()> 
     application
         .Resources()?
         .MergedDictionaries()?
-        .Append(&resources)
+        .Append(&resources)?;
+    apply_app_colors(Some(application))?;
+    app_resources_ready();
+    Ok(())
+}
+
+/// kb-editor patch: puts the app's colors (see `crate::set_app_colors`) in the application's
+/// resources, where they win over WinUI's.
+pub(crate) fn apply_app_colors(application: Option<&Application>) -> Result<()> {
+    let application = match application {
+        Some(application) => application.clone(),
+        None => Application::Current()?,
+    };
+    let map = application
+        .Resources()?
+        .cast::<windows_collections::IMap<IInspectable, IInspectable>>()?;
+    let colors = app_colors();
+    if colors.is_empty() {
+        return Ok(());
+    }
+    // Made by XAML: it takes a color boxed here for no color at all.
+    let entries: String = colors
+        .iter()
+        .map(|(key, color)| {
+            let (a, r, g, b) = (color.a, color.r, color.g, color.b);
+            format!("<Color x:Key=\"{key}\">#{a:02X}{r:02X}{g:02X}{b:02X}</Color>")
+        })
+        .collect();
+    let made = XamlReader::Load(&format!(
+        "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" \
+         xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">{entries}</ResourceDictionary>"
+    ))?
+    .cast::<windows_collections::IMap<IInspectable, IInspectable>>()?;
+    for (key, _) in &colors {
+        let key = windows_reference::IReference::from(key.as_str());
+        map.Insert(&key, &made.Lookup(&key)?)?;
+    }
+    Ok(())
 }

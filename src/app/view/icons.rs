@@ -19,6 +19,10 @@ pub const BOLD: &str = "\u{F7A4}";
 pub const ITALIC: &str = "\u{F7F4}";
 /// Fluent `text_strikethrough`.
 pub const STRIKETHROUGH: &str = "\u{ED5F}";
+/// Fluent `text_change_case`.
+pub const CHANGE_CASE: &str = "\u{F7B2}";
+/// Fluent `text_clear_formatting`.
+pub const CLEAR_FORMATTING: &str = "\u{F7BC}";
 /// Fluent `highlight`.
 pub const HIGHLIGHT: &str = "\u{F47C}";
 /// Fluent `braces`.
@@ -109,6 +113,8 @@ pub const IMPORT: &str = "\u{E4E0}";
 pub const THEMES: &str = "\u{F7E4}";
 /// Fluent `tag_multiple`.
 pub const TEMPLATES: &str = "\u{EC7E}";
+/// Fluent `paint_brush`.
+pub const APPEARANCE: &str = "\u{F592}";
 /// Fluent `share`.
 pub const SHARE: &str = "\u{F6AF}";
 /// Fluent `cloud_database`.

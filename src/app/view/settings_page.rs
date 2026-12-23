@@ -35,6 +35,7 @@ impl Editor {
             let icon = match item {
                 SettingsCategory::Options => icons::OPTIONS,
                 SettingsCategory::Properties => icons::PROPERTIES,
+                SettingsCategory::Appearance => icons::APPEARANCE,
                 SettingsCategory::Themes => icons::THEMES,
                 SettingsCategory::Templates => icons::TEMPLATES,
                 SettingsCategory::About => icons::INFO,
@@ -60,6 +61,7 @@ impl Editor {
         let page = match category {
             SettingsCategory::Options => self.options_page(context),
             SettingsCategory::Properties => self.properties_page(context),
+            SettingsCategory::Appearance => self.appearance_page(context),
             SettingsCategory::Themes => self.themes_page(context),
             SettingsCategory::Templates => self.templates_page(context),
             SettingsCategory::About => self.about_page(context),
@@ -232,6 +234,89 @@ impl Editor {
             buttons,
         )
     }
+}
+
+impl Editor {
+    /// Settings › Appearance: light or dark, and the accent color, for the app's own window.
+    fn appearance_page(&self, context: &mut ViewContext<Self>) -> View {
+        let theme_index = theme::THEMES
+            .iter()
+            .position(|&(_, choice)| choice == self.theme);
+        let mut rows = vec![
+            section("Theme"),
+            card(
+                "App theme",
+                "Choose light or dark, or follow your Windows setting. Also on the View tab.",
+                ComboBox::new()
+                    .items_source(theme::THEMES.iter().map(|&(name, _)| name))
+                    .selected_index(theme_index)
+                    .on_selection_changed(context.callback(Msg::ThemeChosen))
+                    .automation_name("App theme")
+                    .width(THEME_CONTROL_WIDTH)
+                    .into(),
+            ),
+            card(
+                "Accent color",
+                "Use your Windows accent color, or choose one of the Windows colors for this \
+                 app. Your documents do not change.",
+                ComboBox::new()
+                    .items_source(theme::ACCENT_CHOICES)
+                    .selected_index(Some(usize::from(self.accent_choice.is_some())))
+                    .on_selection_changed(context.callback(Msg::AccentChoice))
+                    .automation_name("Accent color")
+                    .width(THEME_CONTROL_WIDTH)
+                    .into(),
+            ),
+        ];
+        if let Some(chosen) = self.accent_choice {
+            rows.push(accent_colors(chosen, context));
+        }
+        category_page(self.window_width, "Appearance", rows)
+    }
+}
+
+/// The Windows colors to choose an accent from, eight to a row, with a ring on the one in use.
+fn accent_colors(chosen: Color, context: &mut ViewContext<Editor>) -> View {
+    let mut rows: Vec<(u64, View)> = Vec::new();
+    for (index, colors) in theme::ACCENTS.chunks(8).enumerate() {
+        let mut swatches: Vec<(u64, View)> = Vec::new();
+        for (index, &(name, color)) in colors.iter().enumerate() {
+            let selected = color == chosen;
+            let swatch = Button::new()
+                .width(40.0)
+                .height(40.0)
+                .automation_name(if selected {
+                    format!("{name}, selected")
+                } else {
+                    name.to_string()
+                })
+                .on_click(context.message(Msg::AccentColor(color)))
+                .content(
+                    Border::new()
+                        .background(color)
+                        .corner_radius(CornerRadius::uniform(4.0))
+                        .border_thickness(Thickness::uniform(if selected { 3.0 } else { 0.0 }))
+                        .border_brush(ThemeBrush::PrimaryText)
+                        .width(32.0)
+                        .height(32.0)
+                        // Over the button's own padding, which Reactor cannot take off.
+                        .margin(Thickness::xy(-8.0, -4.0)),
+                )
+                .tooltip(name);
+            swatches.push((index as u64, swatch.into()));
+        }
+        let row = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(4.0)
+            .keyed_children(swatches);
+        rows.push((index as u64, row));
+    }
+    card_border()
+        .content(StackPanel::new().spacing(8.0).children((
+            TextBlock::new().text("Windows colors"),
+            StackPanel::new().spacing(4.0).keyed_children(rows),
+        )))
+        .into()
 }
 
 /// The width of the Theme Manager's controls.
@@ -829,9 +914,9 @@ pub(super) fn category_page(window_width: f64, title: &str, children: Vec<View>)
         .content(
             StackPanel::new()
                 .spacing(4.0)
-                .margin(Thickness::new(PAGE_MARGIN, 32.0, PAGE_MARGIN, 32.0))
+                .margin(Thickness::new(page_left(window_width), 32.0, PAGE_MARGIN, 32.0))
                 .width(width)
-                .horizontal_alignment(HorizontalAlignment::Center)
+                .horizontal_alignment(HorizontalAlignment::Left)
                 .keyed_children(rows),
         )
 }
@@ -840,6 +925,14 @@ pub(super) fn category_page(window_width: f64, title: &str, children: Vec<View>)
 fn page_width(window_width: f64) -> f64 {
     let room = window_width - PANE_LENGTH - 2.0 * PAGE_MARGIN;
     room.clamp(PAGE_MIN_WIDTH, PAGE_MAX_WIDTH)
+}
+
+/// The room left of a category's column, which centers it. In whole pixels: WinUI centers what is
+/// in a ScrollViewer without rounding, and half a pixel off, text in lists that drop down from it
+/// is blurred and cut off at its right.
+fn page_left(window_width: f64) -> f64 {
+    let room = window_width - PANE_LENGTH - page_width(window_width);
+    (room / 2.0).floor().max(PAGE_MARGIN)
 }
 
 /// A heading over a group of cards.

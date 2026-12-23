@@ -327,13 +327,6 @@ impl Editor {
         // As in SharePoint Search Explorer's recent queries: the row is one highlight, with a
         // small X at its right end (24 pixels square; its padding is taken off natively).
         const REMOVE_SIZE: f64 = 24.0;
-        if self.recent.is_empty() {
-            return TextBlock::new()
-                .text("No recent files")
-                .foreground(MUTED)
-                .margin(Thickness::xy(8.0, 6.0))
-                .into();
-        }
         let mut rows: Vec<(String, View)> = Vec::new();
         for (index, path) in self.recent.iter().enumerate() {
             let name = TextBlock::new()
@@ -386,25 +379,39 @@ impl Editor {
                 .content(open);
             rows.push((format!("{index}-{}", path.display()), row.into()));
         }
-        rows.push((
-            "divider".to_string(),
-            Border::new()
-                .background(DIVIDER)
-                .height(1.0)
-                .margin(Thickness::xy(4.0, 4.0))
-                .into(),
-        ));
-        rows.push((
-            "clear".to_string(),
-            Button::new()
-                .element_ref(&self.recent_list)
-                .style(ButtonStyle::Subtle)
-                .horizontal_alignment(HorizontalAlignment::Stretch)
-                .horizontal_content_alignment(HorizontalAlignment::Left)
-                .on_click(context.message(Msg::RecentChosen(Command::ClearRecent)))
-                .content(TextBlock::new().text(CLEAR_RECENT))
-                .into(),
-        ));
+        if rows.is_empty() {
+            // A row in the same panel, not a view of its own: an open flyout goes blank if its
+            // whole content is replaced, as when the last file is taken off the list.
+            rows.push((
+                "none".to_string(),
+                TextBlock::new()
+                    .text("No recent files")
+                    .foreground(MUTED)
+                    .margin(Thickness::xy(8.0, 6.0))
+                    .into(),
+            ));
+        } else {
+            rows.push((
+                "divider".to_string(),
+                Border::new()
+                    .background(DIVIDER)
+                    .height(1.0)
+                    .margin(Thickness::xy(4.0, 4.0))
+                    .into(),
+            ));
+            rows.push((
+                "clear".to_string(),
+                Button::new()
+                    .element_ref(&self.recent_list)
+                    .style(ButtonStyle::Subtle)
+                    .horizontal_alignment(HorizontalAlignment::Stretch)
+                    .horizontal_content_alignment(HorizontalAlignment::Left)
+                    // The list stays open, to show that it is empty.
+                    .on_click(context.message(Msg::Command(Command::ClearRecent)))
+                    .content(TextBlock::new().text(CLEAR_RECENT))
+                    .into(),
+            ));
+        }
         StackPanel::new()
             .min_width(280.0)
             // As wide as long file names need, up to what its flyout is allowed (see
@@ -496,6 +503,47 @@ impl Editor {
             width,
             vec![Entry::Submenu {
                 label: label.to_string(),
+                entries,
+            }],
+        )
+    }
+
+    /// Home › Font › Change Case: an icon and a chevron, as small as the buttons beside it in
+    /// either layout, with Word's choices of case in its menu.
+    fn case_button(&self, context: &mut ViewContext<Self>, enabled: bool) -> Item {
+        const LABEL: &str = "Change Case";
+        let menu = CASE_MENU.map(|(label, _)| MenuItem::item(label, label));
+        let entries = CASE_MENU
+            .iter()
+            .map(|&(label, case)| Entry::command(label, Command::ChangeCase(case), enabled, false))
+            .collect();
+        let chevron = Viewbox::new()
+            .width(10.0)
+            .height(10.0)
+            .slot(ViewboxSlot::Child, glyph(icons::CHEVRON_DOWN));
+        let button = Button::new()
+            .style(ButtonStyle::Subtle)
+            .is_enabled(enabled)
+            .height(match self.ribbon_layout {
+                RibbonLayout::SingleLine => 34.0,
+                RibbonLayout::Classic => 32.0,
+            })
+            .automation_name(LABEL)
+            // Reactor crashes on a tooltip around a view with a menu, so the content carries it.
+            .content(
+                StackPanel::new()
+                    .orientation(Orientation::Horizontal)
+                    .spacing(4.0)
+                    .children((Icon::Glyph(icons::CHANGE_CASE).view(), chevron))
+                    .tooltip("Change Case of the selected text"),
+            )
+            .menu(Menu::new(menu, context.callback(Msg::CaseMenu)));
+        Item::new(
+            // In a container of its own, so switching tabs replaces it whole, with its menu.
+            Border::new().content(button),
+            24.0 + 20.0 + 4.0 + 10.0,
+            vec![Entry::Submenu {
+                label: LABEL.to_string(),
                 entries,
             }],
         )
@@ -728,6 +776,7 @@ impl Editor {
             }],
         );
         let theme_button = self.theme_button(context);
+        let case_button = self.case_button(context, on && state.has_selection);
         let inline = |icon, label, tip, active, command| {
             Tool::new(icon, label, tip, Command::Inline(command))
                 .active(active)
@@ -835,7 +884,22 @@ impl Editor {
                         false,
                         InlineCommand::Math,
                     ),
-                ]),
+                ])
+                .into_iter()
+                .chain([
+                    Control::Tool(
+                        Tool::new(
+                            Icon::Glyph(icons::CLEAR_FORMATTING),
+                            "Clear Formatting",
+                            "Clear Formatting: make the selected text plain, and join lines split \
+                             by returns, as in text pasted from a PDF",
+                            Command::ClearFormatting,
+                        )
+                        .enabled(on && state.has_selection),
+                    ),
+                    Control::Button(case_button),
+                ])
+                .collect(),
             ),
             Group::new(
                 "Paragraph",

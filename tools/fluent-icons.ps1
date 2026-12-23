@@ -8,7 +8,8 @@ $base = "https://cdn.jsdelivr.net/gh/microsoft/fluentui-system-icons@$commit/fon
 $icons = [ordered]@{
   UNDO='arrow_undo'; REDO='arrow_redo'; PASTE='clipboard_paste'; CUT='cut'; COPY='copy';
   BOLD='text_bold'; ITALIC='text_italic';
-  STRIKETHROUGH='text_strikethrough'; HIGHLIGHT='highlight'; INLINE_CODE='braces';
+  STRIKETHROUGH='text_strikethrough'; CHANGE_CASE='text_change_case';
+  CLEAR_FORMATTING='text_clear_formatting'; HIGHLIGHT='highlight'; INLINE_CODE='braces';
   MATH='math_formula'; BULLETS='text_bullet_list_ltr'; NUMBERED='text_number_list_ltr';
   TASKS='task_list_ltr'; OUTDENT='text_indent_decrease_ltr'; INDENT='text_indent_increase_ltr';
   MARK_DONE='checkmark'; LINK='link'; PAGE_LINK='document_endnote'; TABLE='table_add';
@@ -20,7 +21,7 @@ $icons = [ordered]@{
   SAVE='save'; SAVE_AS='save_edit'; RENAME='rename'; PAGE_WIDTH='document_width'; RECENT='history';
   DICTIONARY='book_letter'; FLOWCHART='flowchart'; PROOFING='text_proofing_tools';
   DARK_THEME='dark_theme'; EXPORT='document_arrow_right'; IMPORT='document_arrow_down'; THEMES='text_font';
-  TEMPLATES='tag_multiple';
+  TEMPLATES='tag_multiple'; APPEARANCE='paint_brush';
   SHARE='share'; ONLINE='cloud_database';
   ACCESSIBILITY='accessibility_checkmark';
   MARKDOWN='markdown';

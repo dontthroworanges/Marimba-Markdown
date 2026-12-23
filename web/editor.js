@@ -1722,6 +1722,8 @@ function run(command) {
       if (command.mark === 'math') toggleMath();
       else chain()[`toggle${MARKS[command.mark]}`]().run();
       break;
+    case 'clearFormatting': clearFormatting(); break;
+    case 'changeCase': changeCase(command.to); break;
     case 'kind':
       if (command.kind === 'quote') {
         if (editor.isActive('blockquote')) chain().lift('blockquote').run();
@@ -1793,6 +1795,240 @@ function run(command) {
     default: log(`unknown command ${command.name}`); return false;
   }
   return true;
+}
+
+// ---------------------------------------------------------------- Change Case
+
+const LETTER = /[\p{L}\p{M}\p{N}_]/u;
+/** A word: letters and digits, and apostrophes between them. */
+const WHOLE_WORD = /[\p{L}\p{N}_](?:['’]?[\p{L}\p{M}\p{N}_])*/gu;
+/** "I" is a word of its own only in English: Sentence case leaves it a capital there. */
+const ENGLISH = /^en\b/i.test(navigator.language || 'en');
+
+/** `text` from `start` to `end` in another case, as Word's Change Case has them: `sentence`,
+ * `lower`, `upper`, `title` (Capitalize Each Word) or `toggle`. A list with what each character
+ * becomes, at its offset from `start`, as a few change length (ß is SS in capitals). */
+function inCase(text, how, start, end) {
+  const upper = (char) => char.toLocaleUpperCase();
+  // All of the text at once, for the letters that depend on those around them (a Greek word's
+  // last sigma), unless that moves the others.
+  const whole = text.toLocaleLowerCase();
+  const lower = (char, at) => (whole.length === text.length
+    ? whole.slice(at, at + char.length)
+    : char.toLocaleLowerCase());
+  const letterAt = (at) => at >= 0 && at < text.length && LETTER.test(String.fromCodePoint(text.codePointAt(at)));
+  const out = new Array(end - start).fill('');
+  // The selection's first letter starts a sentence, unless it is inside a word.
+  let inWord = letterAt(start - 1);
+  let starting = !inWord;
+  let ended = false;
+  for (let at = start; at < end;) {
+    const char = String.fromCodePoint(text.codePointAt(at));
+    const next = at + char.length;
+    const letter = LETTER.test(char);
+    let made = lower(char, at);
+    if (how === 'upper') made = upper(char);
+    else if (how === 'toggle') made = char === made ? upper(char) : made;
+    else if (how === 'title') made = letter && !inWord ? upper(char) : made;
+    else if (how === 'sentence' && letter) {
+      const alone = ENGLISH && char === 'I' && !letterAt(at - 1) && !letterAt(next);
+      if (starting || alone) made = upper(char);
+    }
+    // A sentence ends with a mark, then any closing quotes or brackets, then a space.
+    if (letter) starting = ended = false;
+    else if (/[.!?…]/.test(char)) ended = true;
+    else if (/[\s￼]/.test(char)) {
+      starting ||= ended;
+      ended = false;
+    } else if (!/["'”’»)\]]/.test(char)) ended = false;
+    // An apostrophe between letters is part of the word: Don't, not Don'T.
+    inWord = letter || (inWord && /['’]/.test(char) && letterAt(next));
+    out[at - start] = made;
+    at = next;
+  }
+  return out;
+}
+
+/** Home › Font › Change Case: the selected text in another case,
+ * as one edit. Its formatting, links and selection stay. Equations, Markdown kept as written
+ * and diagrams are not text on the page, and are left alone. */
+function changeCase(how) {
+  return editor.chain().focus().command(({ tr }) => {
+    const { doc, selection } = tr;
+    const changes = [];
+    const change = (block, base, start, end) => {
+      if (start >= end) return;
+      // One character for each inline node, so offsets are the document's (as in searching).
+      const made = inCase(block.textBetween(0, block.content.size, undefined, '￼'), how, start, end);
+      block.forEach((child, offset) => {
+        const from = Math.max(offset, start);
+        const to = Math.min(offset + child.nodeSize, end);
+        if (!child.isText || from >= to) return;
+        const text = made.slice(from - start, to - start).join('');
+        if (text === child.text.slice(from - offset, to - offset)) return;
+        changes.push({ from: base + from, to: base + to, text, marks: child.marks });
+      });
+    };
+    for (const { $from, $to } of selection.ranges) {
+      doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+        if (isDiagram(node)) return false;
+        if (!node.isTextblock) return true;
+        const base = pos + 1;
+        change(node, base, Math.max($from.pos - base, 0), Math.min($to.pos - base, node.content.size));
+        return false;
+      });
+    }
+    if (!changes.length) return true;
+    changes.sort((a, b) => a.from - b.from);
+    const size = doc.content.size;
+    replaceTogether(tr, changes);
+    // The same selection, cells of a table included, unless the text changed length (then
+    // `replaceTogether` has moved it).
+    if (tr.doc.content.size === size) {
+      tr.setSelection(selection.constructor.fromJSON(tr.doc, selection.toJSON()));
+    }
+    // Case is not typing: a web address in the text does not become a link.
+    tr.setMeta('preventAutolink', true);
+    // An undo step of its own, even right after a paste (see closeHistory in prosemirror-history).
+    tr.setMeta('closeHistory$', true);
+    return true;
+  }).run();
+}
+
+// ---------------------------------------------------------------- Clear Formatting
+
+/** The longest a line of a printed page gets, in characters: more than that is a paragraph. */
+const LONGEST_LINE = 160;
+/** The shortest that the lines of wrapped text are, at their widest. */
+const SHORTEST_WRAP = 25;
+
+/** Which of `lines` run on into the next one: text copied from a PDF has a return where each line
+ * of the page ended, not only at the end of a paragraph. A line runs on if its sentence plainly
+ * does (it has no end, and the next begins in lowercase). Where some do, so do the lines that
+ * are full: the next one's first word would not have fitted. Separate paragraphs, short lines
+ * (titles, addresses) and list items stay apart. */
+function runningOn(lines) {
+  const texts = lines.map((line) => line.trim());
+  const width = Math.max(0, ...texts.map((text) => text.length).filter((length) => length <= LONGEST_LINE));
+  const pairs = texts.slice(0, -1).map((text, index) => {
+    const next = texts[index + 1];
+    const item = /^(?:[•◦▪■●‣·*–—-]|\(?(?:\d{1,3}|\p{L})[.)])\s/u.test(next);
+    if (!text || !next || item || text.length > LONGEST_LINE || width < SHORTEST_WRAP) return {};
+    const ended = /[.!?:;…]["'”’»)\]]*$/.test(text);
+    const room = text.length + 1 + next.split(/\s/, 1)[0].length;
+    return {
+      plainly: !ended && /^["'“‘«(\[]*\p{Ll}/u.test(next),
+      full: room >= width * (ended ? 0.9 : 0.8),
+    };
+  });
+  const wrapped = pairs.some(({ plainly }) => plainly);
+  return pairs.map(({ plainly, full }) => !!(plainly || (wrapped && full)));
+}
+
+/** The paragraphs `nodes` (next to each other, the first at `pos`) with their lines that run on
+ * joined, or null if none do. Only returns between `from` and `to` are taken out. */
+function joinLines(nodes, pos, from, to) {
+  const lines = [];
+  for (const node of nodes) {
+    const text = node.textBetween(0, node.content.size, undefined, (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : '￼'));
+    let start = 0;
+    for (const line of text.split('\n')) {
+      const end = start + line.length;
+      lines.push({ node, start, end, text: line, base: pos + 1, last: end === text.length });
+      start = end + 1;
+    }
+    pos += node.nodeSize;
+  }
+  const joined = runningOn(lines.map(({ text }) => text)).map((on, index) => {
+    const [line, next] = [lines[index], lines[index + 1]];
+    return on && from < line.base + line.end && to > next.base + next.start;
+  });
+  if (!joined.includes(true)) return null;
+  const made = [];
+  let content = [];
+  lines.forEach((line, index) => {
+    const { node, text } = line;
+    // Spaces where lines meet become one; none after a hyphen, and a soft hyphen goes.
+    const start = joined[index - 1] ? line.start + text.length - text.trimStart().length : line.start;
+    let end = joined[index] ? line.start + text.trimEnd().length : line.end;
+    const soft = joined[index] && text.trimEnd().endsWith('\u00ad');
+    if (soft) end -= 1;
+    node.content.cut(start, end).forEach((child) => content.push(child));
+    if (joined[index]) {
+      const next = lines[index + 1];
+      if (!soft && !/[\p{L}\p{N}][-‐]$/u.test(text.trimEnd())) {
+        // In a link only if both sides are in it.
+        const after = next.node.nodeAt(next.start)?.marks || [];
+        const marks = (content[content.length - 1]?.marks || []).filter((mark) => mark.isInSet(after));
+        content.push(node.type.schema.text(' ', marks));
+      }
+    } else if (line.last) {
+      made.push(node.type.create(node.attrs, content));
+      content = [];
+    } else {
+      node.content.cut(line.end, line.end + 1).forEach((child) => content.push(child));
+    }
+  });
+  return made;
+}
+
+/** Home › Font › Clear Formatting: the selected text as plain paragraph text, as one edit. Bold,
+ * italic, strikethrough, highlight and inline code go; headings and quotes selected whole become
+ * paragraphs; and lines split by returns, as text pasted from a PDF is, are joined. Links,
+ * lists, tables, equations and code blocks stay. */
+function clearFormatting() {
+  if (editor.state.selection.empty) return false;
+  return editor.chain().focus().command(({ tr, state }) => {
+    const { doc, selection } = tr;
+    const { nodes, marks } = state.schema;
+    const runs = [];
+    const quotes = [];
+    for (const { $from, $to } of selection.ranges) {
+      const [from, to] = [$from.pos, $to.pos];
+      let run = null;
+      doc.nodesBetween(from, to, (node, pos, parent) => {
+        if (node.type === nodes.blockquote && from <= pos + 2 && to >= pos + node.nodeSize - 2) quotes.push(pos);
+        if (!node.isTextblock) return true;
+        if (node.type === nodes.heading && from <= pos + 1 && to >= pos + 1 + node.content.size) {
+          tr.setNodeMarkup(pos, nodes.paragraph, {});
+        }
+        // Paragraphs next to each other; a heading is never part of the text around it.
+        if (node.type === nodes.paragraph) {
+          if (run?.parent === parent && run.end === pos) run.end += node.nodeSize;
+          else runs.push(run = { parent, pos, end: pos + node.nodeSize, from, to });
+        }
+        return false;
+      });
+      for (const name of Object.keys(MARKS)) tr.removeMark(from, to, marks[name]);
+    }
+    // The last first, so that the positions of those before it stay as they are.
+    const size = tr.doc.content.size;
+    for (const { pos, end, from, to } of runs.sort((a, b) => b.pos - a.pos)) {
+      const paragraphs = [];
+      tr.doc.nodesBetween(pos, end, (node, at) => {
+        if (at < pos) return true;
+        paragraphs.push(node);
+        return false;
+      });
+      const made = joinLines(paragraphs, pos, from, to);
+      if (made) tr.replaceWith(pos, end, made);
+    }
+    // The same text selected: what is before and after it has not changed.
+    if (selection instanceof TextSelection && tr.doc.content.size !== size) {
+      const end = tr.doc.content.size - (size - selection.to);
+      tr.setSelection(TextSelection.create(tr.doc, selection.from, end));
+    }
+    for (const quote of quotes.reverse()) {
+      const pos = tr.mapping.map(quote);
+      const node = tr.doc.nodeAt(pos);
+      const range = tr.doc.resolve(pos + 1).blockRange(tr.doc.resolve(pos + node.nodeSize - 1));
+      if (range) tr.lift(range, range.depth - 1);
+    }
+    tr.setMeta('preventAutolink', true);
+    // An undo step of its own, even right after a paste (see closeHistory in prosemirror-history).
+    tr.setMeta('closeHistory$', true);
+    return true;
+  }).run();
 }
 
 // The table's own commands, on a bar above it while the cursor is in it.
@@ -2097,8 +2333,8 @@ function changedNode(node, base, changes) {
         && node.textBetween(start, stop, '\n', '￼') !== change.expected) continue;
       node.content.cut(at, start).forEach((child) => content.push(child));
       if (change.text) {
-        // As typing over it would: in the formatting of what it replaces.
-        const marks = node.resolve(start).marksAcross(node.resolve(stop)) || [];
+        // As typing over it would, unless the change says: in the formatting of what it replaces.
+        const marks = change.marks || node.resolve(start).marksAcross(node.resolve(stop)) || [];
         content.push(node.type.schema.text(change.text, marks));
       }
       at = stop;

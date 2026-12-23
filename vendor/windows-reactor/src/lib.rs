@@ -42,6 +42,41 @@ pub(crate) fn font_icon_created(icon: &impl windows_core::Interface) {
     }
 }
 
+/// kb-editor patch: colors put in the application's resources, such as "SystemAccentColor" and
+/// its shades, which every WinUI accent brush is made from.
+static APP_COLORS: std::sync::Mutex<Vec<(String, Color)>> = std::sync::Mutex::new(Vec::new());
+static APP_RESOURCES_READY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// kb-editor patch: sets app-wide colors, by resource key. Theme resources only follow entries
+/// that were there from the start, so set every key before the first window. Later, on the UI
+/// thread, they change at once, and brushes already made take them up the next time the theme
+/// changes (switch the window's theme and back to refresh them).
+pub fn set_app_colors(colors: &[(&str, Color)]) -> windows_core::Result<()> {
+    {
+        let mut all = APP_COLORS.lock().unwrap_or_else(|error| error.into_inner());
+        for (key, color) in colors {
+            match all.iter_mut().find(|(name, _)| name == key) {
+                Some(entry) => entry.1 = *color,
+                None => all.push((key.to_string(), *color)),
+            }
+        }
+    }
+    if APP_RESOURCES_READY.load(std::sync::atomic::Ordering::SeqCst) {
+        native::apply_app_colors(None)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn app_colors() -> Vec<(String, Color)> {
+    APP_COLORS.lock().unwrap_or_else(|error| error.into_inner()).clone()
+}
+
+/// kb-editor patch: the application's resources are made, so colors can go straight in them.
+pub(crate) fn app_resources_ready() {
+    APP_RESOURCES_READY.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 mod element;
 mod generated;
 mod native;
