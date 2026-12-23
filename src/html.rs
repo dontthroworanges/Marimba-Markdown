@@ -4,6 +4,8 @@
 use crate::markdown::{About, Place};
 use crate::themes::Theme;
 
+/// The language of a page when neither it nor Windows says.
+const DEFAULT_LANGUAGE: &str = "en-US";
 const STYLES: &str = include_str!("../assets/export.css");
 /// What the document may do: show pictures and its own styles. It runs no scripts.
 const POLICY: &str = "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline'";
@@ -12,6 +14,7 @@ const FEWEST_PLACES: usize = 3;
 
 /// The HTML document around `body`. `places` are the headings to list as its contents, `name` is
 /// its title if the page has none, and `theme` gives its text its fonts, colors and sizes.
+/// The document says what language it is in, which screen readers choose their voice by (WCAG 3.1.1).
 pub fn document(body: &str, about: &About, places: &[Place], name: &str, theme: &Theme) -> String {
     let mut head = format!(
         "<meta charset=\"utf-8\">\n\
@@ -39,8 +42,9 @@ pub fn document(body: &str, about: &About, places: &[Place], name: &str, theme: 
         .iter()
         .map(|(name, value)| format!(" {name}: {value};"))
         .collect();
+    let language = escaped(about.language.as_deref().unwrap_or(DEFAULT_LANGUAGE));
     format!(
-        "<!DOCTYPE html>\n<html>\n<head>\n{head}<style>\n{STYLES}\
+        "<!DOCTYPE html>\n<html lang=\"{language}\">\n<head>\n{head}<style>\n{STYLES}\
          :root {{{variables} }}\n</style>\n</head>\n\
          <body>\n{contents}<main>\n{heading}{body}</main>\n</body>\n</html>\n"
     )
@@ -173,6 +177,7 @@ mod tests {
         let about = About {
             title: Some("A <b> & \"c\"".into()),
             show_title: true,
+            language: None,
             details: vec![("author".into(), "\"><script>".into())],
         };
         let mut theme = Theme::sharepoint();
@@ -185,6 +190,15 @@ mod tests {
         let untitled = document("<p>x</p>\n", &About::default(), &[], "file", &sharepoint());
         assert!(untitled.contains("<title>file</title>") && !untitled.contains("<h1>"));
         assert!(untitled.contains("--body-size: 0.875rem;"));
+    }
+
+    #[test]
+    fn the_page_says_its_language() {
+        let about = About { language: Some("fr-CA".into()), ..About::default() };
+        let html = document("", &about, &[], "file", &sharepoint());
+        assert!(html.starts_with("<!DOCTYPE html>\n<html lang=\"fr-CA\">\n"));
+        let unsaid = document("", &About::default(), &[], "file", &sharepoint());
+        assert!(unsaid.contains("<html lang=\"en-US\">"));
     }
 
     fn sharepoint() -> Theme {

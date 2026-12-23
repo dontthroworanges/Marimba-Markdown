@@ -10,6 +10,7 @@ mod docx;
 mod download;
 mod fonts;
 mod html;
+mod language;
 mod log;
 mod markdown;
 mod odt;

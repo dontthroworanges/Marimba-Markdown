@@ -24,6 +24,7 @@ The app checks for updates when it starts. When a new version is ready, click "R
 - Find and Replace (One, All, Ignore One, Ignore All), with exact ("term") and wildcard (term\*) searches
 - Export as Microsoft Word (.docx), OpenDocument Text (.odt), PDF or HTML, using [Pandoc](https://pandoc.org) (installed separately)
 - Exported PDF documents are WCAG and PDF/UA compliant.
+- Exported HTML and PDF documents say what language they are in, for screen readers: the document's `lang` (or `language`) property, such as `fr-CA`, or else your Windows language
 - Import a Microsoft Word document (.docx) as a new page (File tab), also with Pandoc. Its pictures are saved to a folder beside it, ready to upload to SharePoint, and anything a page cannot hold (merged table cells, footnotes, underlining) is converted and listed after the import
 - Theme Manager (Settings): text themes for your organization's branding, with the font, color, weight and size of Headings 1–6 and Paragraph, applied to the visual editor and to exports. SharePoint's look is the built-in theme, and themes can be shared as JSON files. Switch themes, or open Theme Manager, from the Theme button (Home tab)
 - Windows native spell check in the Visual and Markdown editors, with ignored words kept in each document's own `MarimbaMarkdownDictionary` property

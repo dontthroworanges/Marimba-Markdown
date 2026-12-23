@@ -186,7 +186,7 @@ impl Checker {
             .ok()?;
             native::ISpellCheckerFactory::from_raw(object)
         };
-        let language = user_language();
+        let language = crate::language::user_locale();
         let tag = match &language {
             Some(tag)
                 if unsafe { factory.IsSupported(&HSTRING::from(tag.as_str())) }
@@ -260,13 +260,6 @@ fn take_string(text: PWSTR) -> String {
     let value = unsafe { text.to_string() }.unwrap_or_default();
     unsafe { native::CoTaskMemFree(text.0.cast()) };
     value
-}
-
-/// The user's Windows language, such as "en-GB".
-fn user_language() -> Option<String> {
-    let mut buffer = [0u16; 85];
-    let length = unsafe { native::GetUserDefaultLocaleName(PWSTR(buffer.as_mut_ptr()), 85) };
-    (length > 1).then(|| String::from_utf16_lossy(&buffer[..length as usize - 1]))
 }
 
 /// A misspelling in the page: where it is, and what could replace it.

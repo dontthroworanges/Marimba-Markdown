@@ -208,7 +208,10 @@ fn html_document(
     target: &Path,
 ) -> String {
     let name = target.file_stem().unwrap_or_default().to_string_lossy();
-    crate::html::document(body, &about(markdown), contents, &name, theme)
+    let mut about = about(markdown);
+    // Unless the page says, it is taken to be in the user's language, as its spelling is.
+    about.language = about.language.or_else(crate::language::user_tag);
+    crate::html::document(body, &about, contents, &name, theme)
 }
 
 /// Writes the page in a format, in a text theme. Its pictures are
@@ -787,6 +790,18 @@ fn read_all(pipe: Option<impl Read>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exported_page_always_says_its_language() {
+        let html = |markdown: &str| {
+            html_document("<p>x</p>\n", markdown, &[], &Theme::sharepoint(), Path::new("page.html"))
+        };
+        assert!(html("---\nlang: fr-CA\n---\n\nx").contains("<html lang=\"fr-CA\">"));
+        // Else the Windows language, whatever it is here.
+        let page = html("x");
+        let (_, rest) = page.split_once("<html lang=\"").unwrap();
+        assert!(crate::markdown::is_language_tag(rest.split_once('"').unwrap().0));
+    }
 
     #[test]
     fn versions_are_read_and_compared() {

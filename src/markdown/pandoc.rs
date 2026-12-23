@@ -33,6 +33,8 @@ pub struct About {
     pub title: Option<String>,
     /// The title is a property, and no Heading 1 shows one.
     pub show_title: bool,
+    /// The language it is in, as HTML has it ("en-US"): its `lang` or `language` property.
+    pub language: Option<String>,
     /// Its author, description and keywords, by name.
     pub details: Vec<(String, String)>,
 }
@@ -48,6 +50,10 @@ pub fn about(source: &str) -> About {
             match key.as_str() {
                 _ if value.is_empty() => {}
                 "title" => about.title = Some(value),
+                "lang" if is_language_tag(&value) => about.language = Some(value),
+                "language" if is_language_tag(&value) => {
+                    about.language.get_or_insert(value);
+                }
                 "author" | "description" | "keywords" => about.details.push((key, value)),
                 _ => {}
             }
@@ -56,6 +62,18 @@ pub fn about(source: &str) -> About {
     about.show_title = about.title.is_some() && heading.is_none();
     about.title = about.title.or(heading.map(|heading| heading.text));
     about
+}
+
+/// Whether this has the form of a language tag (BCP 47): "en", "pt-BR", "zh-Hans-CN". A name,
+/// such as "English", is not one.
+pub fn is_language_tag(text: &str) -> bool {
+    let mut parts = text.split('-');
+    let primary = parts.next().unwrap_or_default();
+    matches!(primary.len(), 2 | 3)
+        && primary.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && parts.all(|part| {
+            matches!(part.len(), 1..=8) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
 }
 
 /// A picture's file, and the size to show it at in pixels, if known.
@@ -758,6 +776,18 @@ mod tests {
         assert!(!headed.show_title);
         assert!(!about("---\ntitle: T\n---\n\n# B").show_title);
         assert_eq!(about("Text"), About::default());
+    }
+
+    #[test]
+    fn a_page_can_say_its_language() {
+        let language = |properties: &str| about(&format!("---\n{properties}\n---\n\nText")).language;
+        assert_eq!(language("lang: fr-CA").as_deref(), Some("fr-CA"));
+        assert_eq!(language("Language: \"zh-Hans-CN\"").as_deref(), Some("zh-Hans-CN"));
+        assert_eq!(language("lang: de\nlanguage: en").as_deref(), Some("de"));
+        assert_eq!(language("language: en\nlang: de").as_deref(), Some("de"));
+        for other in ["lang: English", "lang: en_US", "lang: en-", "lang: '\"><b>'", "title: T"] {
+            assert_eq!(language(other), None, "{other}");
+        }
     }
 
     #[test]
