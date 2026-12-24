@@ -526,7 +526,11 @@ impl Reader<'_> {
                 "Image" => {
                     let target = content[2][0].as_str().unwrap_or_default();
                     let address = (self.picture)(target);
-                    media.push(Block::Media(Media::new(&address, &plain_text(&content[1]))));
+                    media.push(Block::Media(Media::new(
+                        &address,
+                        &plain_text(&content[1]),
+                        PictureSyntax::SharePoint,
+                    )));
                 }
                 "Note" => {
                     self.footnotes.push(Vec::new());

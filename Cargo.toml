@@ -1,6 +1,6 @@
 [package]
 name = "kb-editor"
-version = "0.8.4"
+version = "0.8.5"
 edition = "2024"
 rust-version = "1.95"
 description = "Marimba Markdown: a native Markdown editor for SharePoint Knowledge Base articles"

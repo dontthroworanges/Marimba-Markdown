@@ -229,7 +229,7 @@ impl Editor {
         ]
         .into_iter()
         // Word's contextual tabs: there only while the cursor is in a table or a link, or a
-        // diagram is selected.
+        // diagram or a picture is selected.
         .chain(
             self.selection
                 .table
@@ -237,6 +237,7 @@ impl Editor {
         )
         .chain(self.link.as_ref().map(|_| (LINK_TAB, Tab::Link)))
         .chain(self.selection.diagram.then_some((DIAGRAM_TAB, Tab::Diagram)))
+        .chain(self.image.as_ref().map(|_| (IMAGE_TAB, Tab::Image)))
         .map(|(label, tab)| {
             let selected = self.tab == tab;
             // A contextual tab's name is in the accent color, as in Word, until it is selected.

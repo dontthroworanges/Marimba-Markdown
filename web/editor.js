@@ -19,6 +19,8 @@
 //   replace {changes: [[from, to, text, expected?]]}  (left alone unless `expected` is there)
 //   replaceAll {text}             replace every match of the last `find`
 //   setSource {markdown}          change the Markdown view's text, as one edit to undo
+//   update {id, doc}              the document as changed by the app from what get `id` replied
+//                                 with, as one edit to undo, if it has not changed since
 //   saved · focus
 //   clipboard {name}              take the cursor back from the ribbon, and reply clipboard {name}:
 //                                 the app then runs the browser's cut, copy, paste or
@@ -30,6 +32,8 @@
 //                                 drawn for an export (see `exportDiagrams`)
 //   command {name: 'diagram', action: 'edit' | 'remove'}   the Diagram tab, for the selected
 //                                 diagram (`state` has diagram: true while one is selected)
+//   command {name: 'removeImage'}   the Image tab, for the selected picture (`state` has image:
+//                                 {pos, attributes, standard} while one is selected)
 // To the app
 //   ready · changed · used · respell · idle {outline | source, words} · state {...} · reply {...} · matches {...} · menu {...} · clipboard {name}
 //   shortcut {name} · wheel {delta} · openUrl {href} · editMedia {pos, attributes} · log {text}
@@ -244,14 +248,15 @@ function sourceInline({ name, className, tip }) {
 const VIDEO = /\.(mp4|webm|mov|m4v|avi|wmv)(\?|#|$)|youtube\.com\/|youtu\.be\/|vimeo\.com\/|microsoftstream\.com\//i;
 const attributeOf = (attributes, key) => (attributes.find(([name]) => name === key) || [])[1] || '';
 
-/** A `:::image …:::` picture or video, with its address and alt text edited in the app. */
+/** A picture or video on its own, with its address and alt text edited in the app. `standard`: it
+ * is written `![alt text](address)` rather than `:::image …:::`. */
 const Media = Node.create({
   name: 'media',
   group: 'block',
   atom: true,
   selectable: true,
   addAttributes() {
-    return { attributes: { default: [] } };
+    return { attributes: { default: [] }, standard: { default: false } };
   },
   parseHTML() {
     return [{ tag: 'div[data-node="media"]' }];
@@ -263,7 +268,7 @@ const Media = Node.create({
     return ({ node, getPos, editor }) => {
       const dom = element('div', 'card');
       dom.contentEditable = 'false';
-      const draw = (attributes) => {
+      const draw = ({ attributes, standard }) => {
         dom.replaceChildren();
         const address = attributeOf(attributes, 'source');
         const alt = attributeOf(attributes, 'alt-text');
@@ -289,15 +294,16 @@ const Media = Node.create({
         }
         dom.append(preview, element('div', 'caption', address || '(no address)'));
         if (alt) dom.append(element('div', 'caption', `Alt text: ${alt}`));
+        dom.append(element('div', 'caption', `Format: ${standard ? 'Standard Markdown' : 'SharePoint KB'}`));
       };
-      draw(node.attrs.attributes);
+      draw(node.attrs);
       dom.addEventListener('dblclick', () => post({ type: 'editMedia', pos: getPos(), attributes: node.attrs.attributes }));
       return {
         dom,
         update(updated) {
           if (updated.type.name !== 'media') return false;
           node = updated;
-          draw(updated.attrs.attributes);
+          draw(updated.attrs);
           return true;
         },
         ignoreMutation: () => true,
@@ -1122,7 +1128,16 @@ function visualState() {
     link: linkState(),
     // A diagram is selected: the Diagram tab shows.
     diagram: selectedDiagram(state) !== null,
+    image: selectedImage(),
   };
+}
+
+/** The selected picture or video, for the ribbon's Image tab. Null unless one is selected. */
+function selectedImage() {
+  const { selection } = editor.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'media') return null;
+  const { attributes, standard } = selection.node.attrs;
+  return { pos: selection.from, attributes, standard };
 }
 
 /** The link at the cursor, for the ribbon's Link tab: a web link's address or a page link's
@@ -1768,9 +1783,17 @@ function run(command) {
       editor.chain().focus().command(({ tr }) => {
         const node = tr.doc.nodeAt(command.pos);
         if (!node) return false;
+        const { selection } = tr;
+        const selected = selection instanceof NodeSelection && selection.from === command.pos;
         tr.setNodeMarkup(command.pos, undefined, { ...node.attrs, ...command.attrs });
+        // It stays selected, and so the Image tab stays.
+        if (selected) tr.setSelection(NodeSelection.create(tr.doc, command.pos));
         return true;
       }).run();
+      break;
+    case 'removeImage':
+      if (!selectedImage()) return false;
+      editor.chain().focus().deleteSelection().run();
       break;
     case 'headingLevel':
       // One edit, leaving the cursor and the scroll where they are. A heading that has moved
@@ -2522,6 +2545,30 @@ function showSource(markdown) {
   sendIdle();
 }
 
+/** Changes the visual page to `doc`, which the app made from what it was sent for `id`, as one
+ * edit that can be undone. Only the part that differs is replaced. A page edited since is left as
+ * it is. */
+function updateDocument(id, doc) {
+  if (!editor || mode !== 'visual' || sent.get(id)?.doc !== editor.state.doc) {
+    log('an update came too late: the page has changed');
+    return;
+  }
+  const before = editor.state.doc;
+  const after = editor.schema.nodeFromJSON(doc);
+  const start = before.content.findDiffStart(after.content);
+  if (start === null) return;
+  let { a, b } = before.content.findDiffEnd(after.content);
+  // The same content on both sides of a change can be counted from either end.
+  const overlap = start - Math.min(a, b);
+  if (overlap > 0) { a += overlap; b += overlap; }
+  const tr = editor.state.tr.replace(start, a, after.slice(start, b));
+  // Where the pictures were only rewritten, nothing has moved: the cursor stays.
+  if (tr.doc.content.size === before.content.size) {
+    tr.setSelection(editor.state.selection.getBookmark().resolve(tr.doc));
+  }
+  editor.view.dispatch(tr);
+}
+
 /** Changes the Markdown text to `markdown`, as one edit that can be undone, keeping the cursor
  * and the scroll where they are. Only the part that differs is replaced. */
 function setSource(markdown) {
@@ -2919,6 +2966,7 @@ host?.addEventListener('message', (event) => {
     case 'select': select(message.from, message.to, message.ratio ?? 0.33); break;
     case 'spelling': setSpelling(message.check, message.words || []); break;
     case 'setSource': setSource(message.markdown); break;
+    case 'update': updateDocument(message.id, message.doc); break;
     case 'replace':
       replaceRanges((message.changes || []).map(([from, to, text, expected]) => ({ from, to, text, expected })));
       break;

@@ -54,7 +54,8 @@ Every element from Microsoft's [Create and edit a SharePoint Knowledge Base manu
 | Inline code, inline math `$…$` | Home, Ctrl+Alt+C |
 | Bulleted, numbered and task lists, nesting. Enter starts the next item of the same kind (Enter on an empty item ends the list); wrapped lines line up with the item's text | Home, Ctrl+Shift+L, Tab / Shift+Tab |
 | Links and `[[Page name]]` links | Home or Insert, Ctrl+K. Hovering a link shows its address at the bottom of the page; Ctrl+click opens it in the browser |
-| Images and videos (`:::image …:::`) | Insert › Picture / Video. On the page, Edit… (or a double-click) changes the address and alt text |
+| Images and videos (`:::image …:::`, or `![alt text](address)` on its own) | Insert › Picture / Video. On the page, Edit… (or a double-click) changes the address and alt text, and the card says which format it is in. While one is selected, the Image tab has Edit Image, Remove Image and Image Format, for that one |
+| Picture format: every picture in the SharePoint KB format or standard Markdown (`src/markdown/images.rs`) | Document Properties › Picture format, in either view, as one edit to undo. Settings › Options › Picture format is for new and imported pictures. Pictures inside a line of text, a link, a list or a table stay in standard Markdown |
 | Tables | Insert › Table. Cells hold formatted text; while the cursor is in a table, a bar above it adds and removes rows and columns, or removes the table. Tab moves to the next cell |
 | Code blocks, Mermaid diagrams | Insert › Code block / Diagram |
 | Display math `$$ … $$` | Insert › Equation |
@@ -144,7 +145,7 @@ tools/webview-bindgen/ regenerates src/webview/bindings.rs (see filter.txt)
 vendor/windows-reactor/  windows-reactor 0.100 with the patches listed below
 ```
 
-**The page.** The page is one [Tiptap](https://tiptap.dev) editor (built on ProseMirror) in a WebView2, laid out as SharePoint shows the article. The app never hands it Markdown: it parses the file with its own parser (`src/markdown`), sends the page a document tree (`src/bridge.rs`), and turns the tree it gets back into Markdown with its own serializer, so the file keeps the SharePoint dialect exactly. Front matter stays on the app's side. Parts of the dialect with no editor of their own travel as blocks that keep their source: equations and Markdown kept as written are edited as text on a card; pictures and videos keep every attribute of their `:::image:::` line.
+**The page.** The page is one [Tiptap](https://tiptap.dev) editor (built on ProseMirror) in a WebView2, laid out as SharePoint shows the article. The app never hands it Markdown: it parses the file with its own parser (`src/markdown`), sends the page a document tree (`src/bridge.rs`), and turns the tree it gets back into Markdown with its own serializer, so the file keeps the SharePoint dialect exactly. Front matter stays on the app's side. Parts of the dialect with no editor of their own travel as blocks that keep their source: equations and Markdown kept as written are edited as text on a card; pictures and videos keep every attribute of their `:::image:::` line, or stay in standard Markdown if they were.
 
 The app and the page talk in JSON messages, listed at the top of `web/editor.js`. The app sends commands (from the ribbon, the dialogs and the panes), documents and view settings (zoom, page width, text size, dark page, space below the cursor); the page reports edits, the formatting at the cursor, its headings, search results and its prose for the spell checker. Keys typed in the page stay in the page (WebView2 keeps them), so it passes the app's shortcuts (files, Find, zoom, Ctrl+K) on.
 

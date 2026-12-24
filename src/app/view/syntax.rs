@@ -57,7 +57,10 @@ const ROWS: [Syntax; 13] = [
         name: "Image or video",
         markdown: ":::image type=\"content\" source=\"image-url\" alt-text=\"Image description.\":::\n\
                    :::image type=\"content\" source=\"video-url\" alt-text=\"Video description.\":::",
-        note: None,
+        note: Some(
+            "On a line of its own. For SharePoint's Markdown viewer and most other apps, use \
+             ![Image description.](image-url) instead.",
+        ),
     },
     Syntax {
         name: "Table",

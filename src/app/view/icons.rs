@@ -49,6 +49,10 @@ pub const PAGE_LINK: &str = "\u{F388}";
 pub const TABLE: &str = "\u{EBF9}";
 /// Fluent `image`.
 pub const PICTURE: &str = "\u{F488}";
+/// Fluent `image_edit`.
+pub const PICTURE_EDIT: &str = "\u{F493}";
+/// Fluent `image_arrow_forward`.
+pub const PICTURE_FORMAT: &str = "\u{E720}";
 /// Fluent `video`.
 pub const VIDEO: &str = "\u{F84C}";
 /// Fluent `code_block`.

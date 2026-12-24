@@ -135,6 +135,7 @@ impl Editor {
             Tab::TableLayout => self.table_layout_groups(context),
             Tab::Link => self.link_groups(),
             Tab::Diagram => self.diagram_groups(context),
+            Tab::Image => self.image_groups(context),
         };
         match self.ribbon_layout {
             RibbonLayout::SingleLine => single_line(context, groups),
@@ -1292,6 +1293,64 @@ impl Editor {
                 Shape::Large,
                 vec![Control::Button(self.export_diagram_button(context, on))],
             ),
+        ]
+    }
+
+    /// The Image tab, while a picture or video is selected: like Word's Picture Format tab.
+    fn image_groups(&self, context: &mut ViewContext<Self>) -> Vec<Group> {
+        let image = self.image.as_ref().filter(|_| self.mode == Mode::Visual);
+        let on = image.is_some();
+        let tool = |icon, label, tip, command| {
+            Tool::new(Icon::Glyph(icon), label, tip, Command::Image(command))
+                .enabled(on)
+                .labeled()
+        };
+        // How the selected one is written is ticked.
+        let current = image.map(|image| image.media.syntax);
+        let menu = PICTURE_FORMATS.map(|(name, format)| {
+            let label = if current == Some(format) {
+                format!("{THEME_CHECK}{name}")
+            } else {
+                name.to_string()
+            };
+            MenuItem::item(name, label)
+        });
+        let entries = PICTURE_FORMATS
+            .iter()
+            .map(|&(name, format)| {
+                let command = Command::Image(ImageCommand::Format(format));
+                Entry::command(name, command, on, current == Some(format))
+            })
+            .collect();
+        let format = self.menu_button(
+            Icon::Glyph(icons::PICTURE_FORMAT),
+            "Image Format",
+            "How this image is written: for SharePoint Knowledge Base pages, or as standard \
+             Markdown. To change every image in the document, use Document Properties",
+            on,
+            Menu::new(menu, context.callback(Msg::ImageFormat)),
+            entries,
+        );
+        vec![
+            Group::new(
+                "Image",
+                Shape::Large,
+                tools([
+                    tool(
+                        icons::PICTURE_EDIT,
+                        "Edit Image",
+                        "Change the image's address or alt text (or double-click the image)",
+                        ImageCommand::Edit,
+                    ),
+                    tool(
+                        icons::DELETE,
+                        "Remove Image",
+                        "Remove the image from the document",
+                        ImageCommand::Remove,
+                    ),
+                ]),
+            ),
+            Group::new("Format", Shape::Large, vec![Control::Button(format)]),
         ]
     }
 

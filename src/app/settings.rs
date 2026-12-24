@@ -59,6 +59,8 @@ impl Placement {
 pub struct Settings {
     pub placement: Option<Placement>,
     pub theme: Option<String>,
+    /// Settings › Options: new pictures are written in standard Markdown, not SharePoint's form.
+    pub standard_pictures: bool,
     /// Settings › Appearance: the accent color, "#RRGGBB", if not Windows'.
     pub accent: Option<String>,
     pub ribbon: Option<String>,
@@ -112,6 +114,7 @@ impl Settings {
             placement,
             theme,
             accent,
+            standard_pictures,
             ribbon,
             dark_page,
             explorer_width,
@@ -148,6 +151,7 @@ impl Settings {
                 "window" => settings.placement = Placement::parse(value),
                 "theme" => settings.theme = Some(value.to_string()),
                 "accent" => settings.accent = Some(value.to_string()),
+                "standard_pictures" => settings.standard_pictures = value == "1",
                 "ribbon" => settings.ribbon = Some(value.to_string()),
                 "dark_page" => settings.dark_page = value == "1",
                 "explorer_width" => settings.explorer_width = value.parse().ok(),
@@ -176,6 +180,7 @@ impl Settings {
         if let Some(accent) = &self.accent {
             text += &format!("accent={accent}\n");
         }
+        text += &format!("standard_pictures={}\n", u8::from(self.standard_pictures));
         if let Some(ribbon) = &self.ribbon {
             text += &format!("ribbon={ribbon}\n");
         }
@@ -292,6 +297,7 @@ mod tests {
             }),
             theme: Some("Dark".into()),
             accent: Some("#DA3B01".into()),
+            standard_pictures: true,
             ribbon: Some("Classic Ribbon".into()),
             dark_page: true,
             explorer_width: Some(360.0),

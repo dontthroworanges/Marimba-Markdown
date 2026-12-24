@@ -1,5 +1,6 @@
 //! [`Document`] → Markdown in the form SharePoint Knowledge Base pages use.
 
+use super::images::standard_image;
 use super::model::*;
 
 pub fn serialize(document: &Document) -> String {
@@ -167,6 +168,9 @@ fn object(block: &Block) -> String {
 }
 
 pub fn media_to_markdown(media: &Media) -> String {
+    if media.syntax == PictureSyntax::Standard {
+        return standard_image(media.alt_text(), media.source(), media.get("title"));
+    }
     let attributes: Vec<String> = media
         .attributes
         .iter()
@@ -426,7 +430,7 @@ fn escape_line_start(body: &str) -> String {
         .join("\n")
 }
 
-fn escape_url(url: &str) -> String {
+pub(super) fn escape_url(url: &str) -> String {
     if url.contains([' ', '(', ')', '<', '>']) {
         format!("<{}>", url.replace('<', "%3C").replace('>', "%3E"))
     } else {

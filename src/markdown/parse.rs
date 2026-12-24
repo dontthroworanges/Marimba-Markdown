@@ -1,5 +1,6 @@
 //! Markdown → [`Document`] using comrak with the extensions SharePoint KB pages use.
 
+use super::images::{standard_image, standard_media};
 use super::model::*;
 use comrak::nodes::{ListType, NodeValue, TableAlignment};
 use comrak::{Arena, Node, Options, parse_document};
@@ -87,6 +88,8 @@ impl Parser<'_> {
             NodeValue::Paragraph => {
                 if let Some(math) = display_math(node) {
                     self.push(Block::Math(math));
+                } else if let Some(media) = lone_image(node) {
+                    self.push(Block::Media(media));
                 } else {
                     self.push(Block::Paragraph(Paragraph {
                         kind: ParagraphKind::Normal,
@@ -255,6 +258,21 @@ fn display_math<'a>(node: Node<'a>) -> Option<String> {
     }
 }
 
+/// The picture when a paragraph is exactly one `![alt text](address)`.
+fn lone_image<'a>(node: Node<'a>) -> Option<Media> {
+    let mut children = node.children();
+    let first = children.next()?;
+    if children.next().is_some() {
+        return None;
+    }
+    match &first.data().value {
+        NodeValue::Image(image) => {
+            Some(standard_media(&plain_text(first), &image.url, &image.title))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn inlines<'a>(node: Node<'a>) -> Vec<Inline> {
     let mut output = Vec::new();
     collect_inlines(node, Style::default(), None, &mut output);
@@ -347,15 +365,9 @@ fn collect_inlines<'a>(node: Node<'a>, style: Style, link: Option<&Link>, out: &
                 collect_inlines(child, style, Some(&target), out);
             }
             NodeValue::Image(image) => {
-                let alt = plain_text(child);
-                let title = if image.title.is_empty() {
-                    String::new()
-                } else {
-                    format!(" \"{}\"", image.title)
-                };
                 push(
                     out,
-                    format!("![{alt}]({}{title})", image.url),
+                    standard_image(&plain_text(child), &image.url, &image.title),
                     Style { raw: true, ..style },
                 );
             }
@@ -488,7 +500,10 @@ pub(crate) fn parse_media(line: &str) -> Option<Media> {
         attributes.push((key.to_string(), value.to_string()));
         rest = remainder.trim_start();
     }
-    Some(Media { attributes })
+    Some(Media {
+        attributes,
+        syntax: PictureSyntax::SharePoint,
+    })
 }
 
 pub(super) fn is_media_line(line: &str) -> bool {
@@ -502,21 +517,9 @@ pub(super) fn is_media_line(line: &str) -> bool {
 /// it intact (URLs and alt text would otherwise be parsed as emphasis or links).
 pub(super) fn wrap_media_lines(source: &str) -> String {
     let mut output = String::with_capacity(source.len() + 64);
-    let mut fence: Option<String> = None;
-    for line in source.split('\n') {
-        let trimmed = line.trim_start();
-        if let Some(open) = &fence {
-            if trimmed.starts_with(open.as_str())
-                && trimmed
-                    .trim_end()
-                    .chars()
-                    .all(|c| c == open.chars().next().unwrap_or('`'))
-            {
-                fence = None;
-            }
-        } else if let Some(marker) = fence_marker(trimmed) {
-            fence = Some(marker);
-        } else if is_media_line(line) {
+    for (line, is_media) in media_lines(source) {
+        if is_media {
+            let trimmed = line.trim_start();
             let indent = &line[..line.len() - trimmed.len()];
             output.push_str(&format!(
                 "{indent}~~~{MEDIA_FENCE}\n{indent}{}\n{indent}~~~\n",
@@ -531,6 +534,32 @@ pub(super) fn wrap_media_lines(source: &str) -> String {
         output.pop();
     }
     output
+}
+
+/// The lines of `source`, each with whether it is a `:::image …:::` outside code fences.
+pub(super) fn media_lines(source: &str) -> Vec<(&str, bool)> {
+    let mut lines = Vec::new();
+    let mut fence: Option<String> = None;
+    for line in source.split('\n') {
+        let trimmed = line.trim_start();
+        let mut is_media = false;
+        if let Some(open) = &fence {
+            if trimmed.starts_with(open.as_str())
+                && trimmed
+                    .trim_end()
+                    .chars()
+                    .all(|c| c == open.chars().next().unwrap_or('`'))
+            {
+                fence = None;
+            }
+        } else if let Some(marker) = fence_marker(trimmed) {
+            fence = Some(marker);
+        } else {
+            is_media = is_media_line(line);
+        }
+        lines.push((line, is_media));
+    }
+    lines
 }
 
 fn fence_marker(trimmed: &str) -> Option<String> {

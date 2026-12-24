@@ -22,7 +22,7 @@ Welcome to the team. This page covers **everything** you need in your *first wee
 
 Run `Get-Help` for details, or see [Microsoft Support](https://support.microsoft.com) and [[Benefits overview]].
 
-:::image type="content" source="https://learn.microsoft.com/en-us/media/logos/logo-ms-social.png" alt-text="Microsoft logo.":::
+![Microsoft logo.](https://learn.microsoft.com/en-us/media/logos/logo-ms-social.png)
 
 | Tool | Owner |
 | --- | --- |

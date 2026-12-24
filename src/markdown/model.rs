@@ -37,7 +37,7 @@ pub enum Block {
     /// A display equation written as `$$ … $$`.
     Math(String),
     Table(Table),
-    /// A `:::image …:::` image or video.
+    /// An image or video on its own: `:::image …:::`, or `![alt text](address)`.
     Media(Media),
     Rule,
     /// Markdown the visual editor does not model, kept exactly as written.
@@ -168,21 +168,34 @@ pub enum Alignment {
     Right,
 }
 
-/// The attributes of a `:::image …:::` directive, in their original order.
+/// How a picture or video is written.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PictureSyntax {
+    /// SharePoint Knowledge Base's `:::image …:::`.
+    #[default]
+    SharePoint,
+    /// `![alt text](address)`, as other Markdown viewers read.
+    Standard,
+}
+
+/// The attributes of a `:::image …:::` directive, in their original order. A picture in standard
+/// Markdown has the same `source` and `alt-text`, and a `title` if it is written with one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Media {
     pub attributes: Vec<(String, String)>,
+    pub syntax: PictureSyntax,
 }
 
 impl Media {
-    pub fn new(source: &str, alt_text: &str) -> Self {
-        Self {
-            attributes: vec![
-                ("type".into(), "content".into()),
-                ("source".into(), source.into()),
-                ("alt-text".into(), alt_text.into()),
-            ],
+    pub fn new(source: &str, alt_text: &str, syntax: PictureSyntax) -> Self {
+        let mut attributes = vec![
+            ("source".into(), source.into()),
+            ("alt-text".into(), alt_text.into()),
+        ];
+        if syntax == PictureSyntax::SharePoint {
+            attributes.insert(0, ("type".into(), "content".into()));
         }
+        Self { attributes, syntax }
     }
 
     pub fn get(&self, key: &str) -> &str {

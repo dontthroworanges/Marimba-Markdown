@@ -11,9 +11,31 @@ Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text edito
 
 ## Install
 
-Download `MarimbaMarkdown-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/SharePointKBArticleManager/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `MarimbaMarkdown.exe` at the top of the `MarimbaMarkdown` folder. No installer is needed.
+Download `MarimbaMarkdown-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/Marimba-Markdown/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `MarimbaMarkdown.exe` at the top of the `MarimbaMarkdown` folder. No installer is needed.
 
 The app checks for updates when it starts. When a new version is ready, click "Restart and update" to install it, or install it later from Settings › About. You can turn off the automatic check on that page.
+
+## Uninstall
+
+1. Close the app and delete the `MarimbaMarkdown` folder you unzipped.
+2. To remove your settings, recent files, themes and property templates too, delete `%APPDATA%\Marimba Markdown` and `%LOCALAPPDATA%\Marimba Markdown`. Export any themes or templates you want to keep first.
+3. If you made it the default app for Markdown files, choose another app in Windows Settings › Apps › Default apps. Then run these commands in PowerShell to remove its registration:
+
+   ```powershell
+   Remove-Item -Recurse "HKCU:\Software\Classes\MarimbaMarkdown.Markdown", "HKCU:\Software\Marimba Markdown"
+   Remove-ItemProperty "HKCU:\Software\RegisteredApplications" -Name "Marimba Markdown"
+   Remove-ItemProperty "HKCU:\Software\Classes\.md\OpenWithProgids", "HKCU:\Software\Classes\.markdown\OpenWithProgids" -Name "MarimbaMarkdown.Markdown"
+   ```
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Signing is being set up, so releases are not signed yet.
+
+- Committers and reviewers: [dontthroworanges](https://github.com/dontthroworanges)
+- Approvers: [dontthroworanges](https://github.com/dontthroworanges)
+- Privacy policy: [PRIVACY.md](PRIVACY.md)
 
 ## Current Features
 
@@ -22,6 +44,8 @@ The app checks for updates when it starts. When a new version is ready, click "R
 - Change the style of one or more headings from the Navigation pane
 - Clipboard (Home tab), as in WordPad: Paste, Cut and Copy, with Paste as Plain Text under Paste, in the Visual and Markdown editors
 - Change Case (Home tab › Font), as in Word: Sentence case, lowercase, UPPERCASE, Capitalize Each Word and tOGGLE cASE, for the selected text in the Visual editor. Formatting and links are kept
+- Picture format: pictures and videos can be written in the SharePoint KB format (`:::image …:::`), for Knowledge Base pages, or as standard Markdown (`![alt text](address)`), for SharePoint's Markdown viewer and most other apps. Choose the format for pictures you insert or import in Settings › Options, and change every picture in a document in Document Properties › Picture format, in the Visual and Markdown editors. A picture inside a line of text, a link, a list or a table stays in standard Markdown, as the SharePoint KB format needs a line of its own
+- Image tab: select a picture or video in the Visual editor to edit its address and alt text, remove it, or change its format
 - Clear Formatting (Home tab › Font) makes the selected text plain in the Visual editor: bold, italic, strikethrough, highlight and inline code are removed, and headings and quotes become paragraphs. It also joins lines split by hard returns, as in text pasted from a PDF, and keeps separate paragraphs apart. Links, lists and tables are kept
 - Find and Replace (One, All, Ignore One, Ignore All), with exact ("term") and wildcard (term\*) searches
 - Export as Microsoft Word (.docx), OpenDocument Text (.odt), PDF or HTML, using [Pandoc](https://pandoc.org) (installed separately)

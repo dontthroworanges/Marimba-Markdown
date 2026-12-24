@@ -60,9 +60,12 @@ pub fn to_pm(document: &Document) -> Value {
             Block::Table(table) => content.push(table_node(table)),
             Block::Media(media) => content.push(atom(
                 "media",
-                json!({ "attributes": media.attributes.iter()
-                    .map(|(key, value)| json!([key, value]))
-                    .collect::<Vec<_>>() }),
+                json!({
+                    "attributes": media.attributes.iter()
+                        .map(|(key, value)| json!([key, value]))
+                        .collect::<Vec<_>>(),
+                    "standard": media.syntax == PictureSyntax::Standard,
+                }),
             )),
             Block::Rule => content.push(json!({ "type": "horizontalRule" })),
             Block::Raw(markdown) => content.push(atom("rawBlock", json!({ "markdown": markdown }))),
@@ -279,6 +282,11 @@ fn block(node: &Value, quote: bool, out: &mut Vec<Block>) {
                 .flatten()
                 .filter_map(|pair| Some((pair[0].as_str()?.to_string(), pair[1].as_str()?.to_string())))
                 .collect(),
+            syntax: if attrs["standard"].as_bool() == Some(true) {
+                PictureSyntax::Standard
+            } else {
+                PictureSyntax::SharePoint
+            },
         })),
         "rawBlock" => out.push(Block::Raw(string(&attrs["markdown"]))),
         "horizontalRule" => out.push(Block::Rule),
@@ -474,6 +482,15 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn a_picture_stays_as_it_is_written() {
+        let page = ":::image type=\"content\" source=\"a.png\" alt-text=\"A\":::\n\n![A](a.png \"T\")\n";
+        let document = parse(page);
+        let blocks = from_pm(&to_pm(&document));
+        assert_eq!(blocks, document.blocks);
+        assert_eq!(serialize(&Document { blocks, ..document }), page);
     }
 
     #[test]

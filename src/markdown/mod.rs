@@ -1,5 +1,6 @@
 //! The Markdown dialect of SharePoint Knowledge Base pages.
 
+mod images;
 mod import;
 mod model;
 mod pandoc;
@@ -11,6 +12,7 @@ mod structure;
 #[cfg(test)]
 mod tests;
 
+pub use images::{Switched, switch_pictures, switched, switch_pictures_in_source};
 pub use import::from_pandoc;
 pub use model::*;
 pub use pandoc::{

@@ -130,6 +130,26 @@ impl Editor {
                      in place of \"(Unsaved)\".",
                     toggle(self.options.unsaved_badge, context.callback(Msg::UnsavedBadge)),
                 ),
+                section("Pictures"),
+                card(
+                    "Picture format",
+                    "How pictures and videos you insert or import are written. The SharePoint KB \
+                     format (:::image) is for Knowledge Base pages. Standard Markdown, \
+                     ![alt text](address), is for SharePoint's Markdown viewer and most other \
+                     apps. Pictures already in a document stay as they are.",
+                    ComboBox::new()
+                        .items_source(PICTURE_FORMATS.map(|(name, _)| name))
+                        .selected_index(
+                            PICTURE_FORMATS
+                                .iter()
+                                .position(|&(_, format)| format == self.options.picture_format),
+                        )
+                        .on_selection_changed(context.callback(Msg::DefaultPictureFormat))
+                        .automation_name("Picture format")
+                        .width(220.0)
+                        .horizontal_alignment(HorizontalAlignment::Right)
+                        .into(),
+                ),
                 section("Themes"),
                 self.default_theme_card(context),
                 card(

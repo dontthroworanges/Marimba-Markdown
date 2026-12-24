@@ -87,13 +87,15 @@ pub enum Tab {
     Link,
     /// Like Word's Picture Format tab: shown only while a diagram is selected.
     Diagram,
+    /// Like it, for a picture or video on its own.
+    Image,
 }
 
 impl Tab {
     /// Word's contextual tabs: there only while the cursor is in what they are for, after the
     /// other tabs, their names in the accent color.
     pub fn is_contextual(self) -> bool {
-        matches!(self, Self::TableLayout | Self::Link | Self::Diagram)
+        matches!(self, Self::TableLayout | Self::Link | Self::Diagram | Self::Image)
     }
 }
 
@@ -190,6 +192,13 @@ pub const CASE_MENU: [(&str, TextCase); 5] = [
     ("UPPERCASE", TextCase::Upper),
     ("Capitalize Each Word", TextCase::Title),
     ("tOGGLE cASE", TextCase::Toggle),
+];
+
+/// How pictures can be written, for Settings › Options › Picture format, Document
+/// Properties › Picture format, and Image › Image Format's menu.
+pub const PICTURE_FORMATS: [(&str, PictureSyntax); 2] = [
+    ("SharePoint KB format", PictureSyntax::SharePoint),
+    ("Standard Markdown", PictureSyntax::Standard),
 ];
 
 /// The formatting where the cursor is, as the page reports it, for the ribbon.
@@ -369,6 +378,51 @@ fn read_link_state(link: &Value) -> Option<LinkState> {
     })
 }
 
+/// The Image tab's name.
+pub const IMAGE_TAB: &str = "Image";
+
+/// The picture or video selected in the page, for the Image tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageState {
+    /// Where it is in the page.
+    pub pos: i32,
+    pub media: Media,
+}
+
+fn read_image_state(image: &Value) -> Option<ImageState> {
+    Some(ImageState {
+        pos: i32::try_from(image["pos"].as_i64()?).ok()?,
+        media: Media {
+            attributes: read_attributes(&image["attributes"]),
+            syntax: if image["standard"].as_bool() == Some(true) {
+                PictureSyntax::Standard
+            } else {
+                PictureSyntax::SharePoint
+            },
+        },
+    })
+}
+
+/// A picture's attributes, as the page has them: pairs of name and value.
+fn read_attributes(attributes: &Value) -> Vec<(String, String)> {
+    attributes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|pair| Some((pair[0].as_str()?.to_string(), pair[1].as_str()?.to_string())))
+        .collect()
+}
+
+/// The Image tab's commands, for the selected picture or video.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImageCommand {
+    /// The dialog for its address and alt text.
+    Edit,
+    Remove,
+    /// Write it this way.
+    Format(PictureSyntax),
+}
+
 /// The Link tab's commands: Word's right-click menu for a hyperlink.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LinkCommand {
@@ -480,6 +534,10 @@ pub enum Command {
     /// Home › Font › Clear Formatting: the selected text as plain paragraphs, with the lines of
     /// text pasted from a PDF joined.
     ClearFormatting,
+    /// The Image tab: a command for the selected picture or video.
+    Image(ImageCommand),
+    /// Document Properties › Picture format: write every picture on the page this way.
+    PictureFormat(PictureSyntax),
     Kind(ParagraphKind),
     List(ListKind),
     ToggleDone,
@@ -669,6 +727,9 @@ pub enum Msg {
     ThemeMenu(String),
     /// A choice in Home › Font › Change Case's menu, by label (see `CASE_MENU`).
     CaseMenu(String),
+    /// A choice in Image › Image Format's menu, by label (see `PICTURE_FORMATS`; it may carry a
+    /// check mark).
+    ImageFormat(String),
     /// A choice in one of Table Layout's menus, by label (see `TABLE_MENUS`).
     TableMenu(String),
     /// A choice in the Share button's menu, by label (see `cloud::SHARE_MENU`).
@@ -744,6 +805,8 @@ pub enum Msg {
     /// Settings › Theme Manager › Default theme: by index in its list, where "Last used" comes
     /// first, then the themes of `themes::Library::all`.
     DefaultTextTheme(Option<usize>),
+    /// Settings › Options › Picture format, by index in `PICTURE_FORMATS`.
+    DefaultPictureFormat(Option<usize>),
     /// The "Saved" tag has shown for long enough.
     HideSavedTag,
     /// Settings › Options › Space below the cursor, by index in `CURSOR_SPACES`.
@@ -856,6 +919,8 @@ enum Purpose {
     EditDictionary,
     /// Make these words the dictionary in the Markdown view's front matter.
     SetDictionary(Vec<String>),
+    /// Write its pictures this way.
+    PictureFormat(PictureSyntax),
     /// Give these headings of the Markdown view (by index, with their text) a new level, or
     /// make them paragraphs.
     HeadingLevel {
@@ -1073,6 +1138,8 @@ pub struct Options {
     pub check_updates: bool,
     /// Blank page kept below the caret while typing, in percent of the window's height.
     pub cursor_space: u8,
+    /// How pictures added to a page are written.
+    pub picture_format: PictureSyntax,
 }
 
 /// The choices for Settings › Options › Space below the cursor: label and percent of the window.
@@ -1170,6 +1237,8 @@ pub struct Editor {
     tab_before_contextual: Tab,
     /// The link at the cursor, as the page reports it: the Link tab shows while there is one.
     link: Option<LinkState>,
+    /// The picture or video selected in the page: the Image tab shows while one is.
+    image: Option<ImageState>,
     /// Whether anything is unsaved: `page_changed` or `kept_changes`.
     dirty: bool,
     /// The page differs from the saved file, as it last said: undoing back to it clears this.
@@ -1199,6 +1268,8 @@ pub struct Editor {
     update_progress: std::sync::Arc<std::sync::atomic::AtomicU8>,
     update_tick: Option<ComponentTask>,
     dialog: Option<Dialog>,
+    /// What changing the open document's picture format did, said in Document Properties.
+    picture_note: Option<String>,
     /// The picture or video being edited in the dialog, with all its attributes.
     pending_media: Option<Media>,
     status: String,
@@ -1550,6 +1621,7 @@ impl Component for Editor {
             tab_from: Tab::Home,
             tab_before_contextual: Tab::Home,
             link: None,
+            image: None,
             dirty: false,
             page_changed: false,
             kept_changes: false,
@@ -1566,6 +1638,7 @@ impl Component for Editor {
             update_progress: std::sync::Arc::default(),
             update_tick: None,
             dialog: None,
+            picture_note: None,
             pending_media: None,
             status: "Ready".into(),
             window: context.window(),
@@ -1582,6 +1655,11 @@ impl Component for Editor {
                     .cursor_space
                     .filter(|space| CURSOR_SPACES.iter().any(|&(_, s)| s == *space))
                     .unwrap_or(DEFAULT_CURSOR_SPACE),
+                picture_format: if saved.standard_pictures {
+                    PictureSyntax::Standard
+                } else {
+                    PictureSyntax::SharePoint
+                },
             },
             settings: None,
             // Settings › Options › Always show the Document Editor.
@@ -1781,6 +1859,7 @@ impl Editor {
                     TABLE_LAYOUT if self.selection.table.is_some() => Tab::TableLayout,
                     LINK_TAB if self.link.is_some() => Tab::Link,
                     DIAGRAM_TAB if self.selection.diagram => Tab::Diagram,
+                    IMAGE_TAB if self.image.is_some() => Tab::Image,
                     _ => Tab::Home,
                 };
                 if self.tab.is_contextual() && !self.tab_from.is_contextual() {
@@ -1996,6 +2075,11 @@ impl Editor {
             Msg::UnsavedBadge(on) => self.options.unsaved_badge = on,
             Msg::AskDocumentTheme(on) => self.options.ask_document_theme = on,
             Msg::DefaultTextTheme(index) => self.choose_default_text_theme(index),
+            Msg::DefaultPictureFormat(index) => {
+                if let Some(&(_, format)) = index.and_then(|index| PICTURE_FORMATS.get(index)) {
+                    self.options.picture_format = format;
+                }
+            }
             Msg::HideSavedTag => self.saved_tag = None,
             Msg::CursorSpace(index) => {
                 if let Some(&(_, space)) = index.and_then(|index| CURSOR_SPACES.get(index)) {
@@ -2092,6 +2176,13 @@ impl Editor {
             Msg::CaseMenu(label) => {
                 if let Some(&(_, case)) = CASE_MENU.iter().find(|(name, _)| *name == label) {
                     self.run(Command::ChangeCase(case));
+                }
+            }
+            Msg::ImageFormat(label) => {
+                if let Some(&(_, format)) =
+                    PICTURE_FORMATS.iter().find(|(name, _)| label.ends_with(name))
+                {
+                    self.run(Command::Image(ImageCommand::Format(format)));
                 }
             }
             Msg::TableMenu(label) => {
@@ -2195,12 +2286,7 @@ impl Editor {
                 match issue.and_then(|issue| issue.fix.clone()) {
                     // Positions in the visual page: the Markdown view has none to edit.
                     Some(Fix::EditPicture(pos, attributes)) if self.mode == Mode::Visual => {
-                        let media = Media { attributes };
-                        self.dialog = Some(Dialog {
-                            kind: DialogKind::EditMedia(pos),
-                            fields: vec![media.source().to_string(), media.alt_text().to_string()],
-                        });
-                        self.pending_media = Some(media);
+                        self.edit_media(pos, attributes);
                     }
                     Some(Fix::EditPicture(..)) | None => {}
                     Some(Fix::ThemeManager) => self.run(Command::ThemeManager),
@@ -2510,25 +2596,8 @@ impl Editor {
                 }
             }
             "editMedia" => {
-                let attributes = Media {
-                    attributes: message["attributes"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|pair| {
-                            Some((pair[0].as_str()?.to_string(), pair[1].as_str()?.to_string()))
-                        })
-                        .collect(),
-                };
                 if let Some(pos) = message["pos"].as_i64() {
-                    self.dialog = Some(Dialog {
-                        kind: DialogKind::EditMedia(pos as i32),
-                        fields: vec![
-                            attributes.source().to_string(),
-                            attributes.alt_text().to_string(),
-                        ],
-                    });
-                    self.pending_media = Some(attributes);
+                    self.edit_media(pos as i32, read_attributes(&message["attributes"]));
                 }
             }
             "log" => crate::log::log!("page: {}", message["text"].as_str().unwrap_or_default()),
@@ -2567,12 +2636,14 @@ impl Editor {
             diagram: flag("diagram"),
         };
         self.link = read_link_state(&message["link"]);
+        self.image = read_image_state(&message["image"]);
         // Table Layout goes when the cursor leaves the table, and Link when it leaves the link,
         // as in Word: back to the tab selected before it.
         let gone = match self.tab {
             Tab::TableLayout => self.selection.table.is_none(),
             Tab::Link => self.link.is_none(),
             Tab::Diagram => !self.selection.diagram,
+            Tab::Image => self.image.is_none(),
             _ => false,
         };
         if gone {
@@ -2729,7 +2800,41 @@ impl Editor {
                 }
                 Mode::Visual => self.change_dictionary(words),
             },
+            Purpose::PictureFormat(format) => self.pictures_read(id, format, &message),
         }
+    }
+
+    /// The page's content, `message`, asked for to write its pictures in `format`: sends it back
+    /// so, as one edit to undo, and says what was done.
+    fn pictures_read(&mut self, id: u64, format: PictureSyntax, message: &Value) {
+        let done = match message["markdown"].as_str() {
+            Some(markdown) => {
+                let (markdown, done) = switch_pictures_in_source(markdown, format);
+                if done.changed > 0 {
+                    self.page
+                        .post(json!({ "type": "setSource", "markdown": markdown }));
+                }
+                done
+            }
+            None => {
+                let mut document = Document {
+                    properties: Properties::None,
+                    blocks: bridge::from_pm(&message["doc"]),
+                };
+                let done = switch_pictures(&mut document, format);
+                if done.changed > 0 {
+                    self.page.post(json!({
+                        "type": "update",
+                        "id": id,
+                        "doc": bridge::to_pm(&document),
+                    }));
+                }
+                done
+            }
+        };
+        crate::log::log!("picture format {format:?}: {done:?}");
+        let note = picture_format_note(format, done);
+        self.picture_note = Some(note);
     }
 
     /// The Markdown for a document from the page, with the page's properties.
@@ -2813,6 +2918,7 @@ impl Editor {
         let next = settings::Settings {
             placement: settings.placement,
             theme,
+            standard_pictures: self.options.picture_format == PictureSyntax::Standard,
             accent: self.accent_choice.map(theme::color_text),
             ribbon,
             dark_page: self.dark_page,
@@ -2945,6 +3051,7 @@ impl Editor {
         self.properties = document.properties.clone();
         self.document_theme_choice = None;
         self.document_template_choice = None;
+        self.picture_note = None;
         self.apply_document_theme();
         self.mode = Mode::Visual;
         self.source_snapshot = None;
@@ -3045,7 +3152,13 @@ impl Editor {
             Command::Mode(mode) => self.set_mode(mode),
             Command::Theme(choice) => self.theme = choice,
             Command::SwitchBackground => self.dark_page = !self.dark_page,
+            // In either view: the page's content comes as a reply (see `pictures_read`).
+            Command::PictureFormat(format) => {
+                let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
+                self.request(Purpose::PictureFormat(format), what);
+            }
             Command::Properties => {
+                self.picture_note = None;
                 // Another program may have changed the file.
                 self.read_file_info();
                 self.settings = Some(SettingsCategory::Properties);
@@ -3099,6 +3212,7 @@ impl Editor {
             Command::Link => self.open_dialog(DialogKind::Link),
             Command::PageLink => self.open_dialog(DialogKind::PageLink),
             Command::LinkAction(command) => self.link_command(command),
+            Command::Image(command) => self.image_command(command),
             // In either view. The page first takes its cursor back from the ribbon, then says
             // so, and the command runs there (see `Page::editing_command`).
             Command::Clipboard(command) => {
@@ -3194,6 +3308,43 @@ impl Editor {
         });
         let node = doc["content"][0].clone();
         self.edit(json!({ "name": "insert", "node": node }));
+    }
+
+    /// The picture dialog, for the picture or video at `pos` in the page, which keeps how it is
+    /// written.
+    fn edit_media(&mut self, pos: i32, attributes: Vec<(String, String)>) {
+        let media = Media {
+            attributes,
+            ..Media::default()
+        };
+        self.dialog = Some(Dialog {
+            kind: DialogKind::EditMedia(pos),
+            fields: vec![media.source().to_string(), media.alt_text().to_string()],
+        });
+        self.pending_media = Some(media);
+    }
+
+    /// The Image tab's commands, for the selected picture or video.
+    fn image_command(&mut self, command: ImageCommand) {
+        let Some(image) = self.image.clone().filter(|_| self.mode == Mode::Visual) else {
+            return;
+        };
+        match command {
+            ImageCommand::Edit => self.edit_media(image.pos, image.media.attributes),
+            ImageCommand::Remove => self.edit(json!({ "name": "removeImage" })),
+            ImageCommand::Format(format) if format == image.media.syntax => self.focus_page(),
+            ImageCommand::Format(format) => {
+                let media = switched(&image.media, format);
+                self.edit(json!({
+                    "name": "setAttrs",
+                    "pos": image.pos,
+                    "attrs": {
+                        "attributes": media.attributes,
+                        "standard": format == PictureSyntax::Standard,
+                    },
+                }));
+            }
+        }
     }
 
     /// The Link tab's commands, for the link at the cursor.
@@ -3340,7 +3491,11 @@ impl Editor {
             }
             DialogKind::Image | DialogKind::Video => {
                 if !field(0).is_empty() {
-                    self.insert_block(Block::Media(Media::new(&field(0), &field(1))));
+                    self.insert_block(Block::Media(Media::new(
+                        &field(0),
+                        &field(1),
+                        self.options.picture_format,
+                    )));
                 }
             }
             DialogKind::EditMedia(pos) => {
@@ -3855,6 +4010,29 @@ impl Editor {
             self.run(Command::Zoom(if up { Zoom::In } else { Zoom::Out }));
         }
     }
+}
+
+/// What writing the document's pictures in `format` did, for the user.
+fn picture_format_note(format: PictureSyntax, done: Switched) -> String {
+    let name = PICTURE_FORMATS
+        .iter()
+        .find(|(_, other)| *other == format)
+        .map_or("", |(name, _)| name);
+    let mut note = match (done.changed, done.left) {
+        (0, 0) => format!("No pictures needed changing to {name}."),
+        (0, _) => "No pictures were changed.".to_string(),
+        (1, _) => format!("1 picture was changed to {name}."),
+        (count, _) => format!("{count} pictures were changed to {name}."),
+    };
+    if done.left > 0 {
+        note += &match done.left {
+            1 => " 1 picture was".to_string(),
+            count => format!(" {count} pictures were"),
+        };
+        note += " left in standard Markdown, inside a line of text, a link, a list or a table: \
+                 the SharePoint KB format needs a line of its own.";
+    }
+    note
 }
 
 /// A file name from the page's first heading, as SharePoint page names usually match it.

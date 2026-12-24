@@ -13,7 +13,7 @@ $icons = [ordered]@{
   MATH='math_formula'; BULLETS='text_bullet_list_ltr'; NUMBERED='text_number_list_ltr';
   TASKS='task_list_ltr'; OUTDENT='text_indent_decrease_ltr'; INDENT='text_indent_increase_ltr';
   MARK_DONE='checkmark'; LINK='link'; PAGE_LINK='document_endnote'; TABLE='table_add';
-  PICTURE='image'; VIDEO='video'; CODE_BLOCK='code_block'; DIVIDER='line_horizontal_1';
+  PICTURE='image'; PICTURE_EDIT='image_edit'; PICTURE_FORMAT='image_arrow_forward'; VIDEO='video'; CODE_BLOCK='code_block'; DIVIDER='line_horizontal_1';
   QUOTE='text_quote'; VISUAL='eye'; SOURCE='code'; NAVIGATION='navigation'; FIND='search';
   REPLACE='text_grammar_arrow_right'; PROPERTIES='tag'; ZOOM_IN='zoom_in'; ZOOM_OUT='zoom_out';
   MORE='more_horizontal'; INFO='info'; HELP='question_circle';

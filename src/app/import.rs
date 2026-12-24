@@ -75,7 +75,9 @@ impl Editor {
             }
             (Ok(_), None) => return,
         };
-        self.load(import.document);
+        let mut document = import.document;
+        switch_pictures(&mut document, self.options.picture_format);
+        self.load(document);
         // A new page, not yet saved anywhere: Save asks where, beside the Word document at first,
         // where its pictures are.
         self.path = None;

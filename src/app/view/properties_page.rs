@@ -17,6 +17,8 @@ impl Editor {
             self.custom_properties(context),
             section("Properties Template"),
             self.template_card(context),
+            section("Picture format"),
+            self.picture_format_card(context),
             section("Dictionary"),
             self.dictionary_card(context),
             section("Theme"),
@@ -99,6 +101,42 @@ impl Editor {
             StackPanel::new()
                 .spacing(12.0)
                 .children((description(note), body, add)),
+        )
+    }
+
+    /// Writes every picture in the document one way or the other, in either view.
+    fn picture_format_card(&self, context: &mut ViewContext<Self>) -> View {
+        let buttons = PICTURE_FORMATS
+            .map(|(name, format)| {
+                let button = Button::new()
+                    .on_click(context.message(Msg::Command(Command::PictureFormat(format))))
+                    .content(format!("Change to {name}"));
+                (name, button)
+            });
+        let note: View = match &self.picture_note {
+            Some(note) => TextBlock::new()
+                .text(note.clone())
+                .text_wrapping(TextWrapping::Wrap)
+                .into(),
+            None => View::empty(),
+        };
+        card_border().content(
+            StackPanel::new().spacing(12.0).children((
+                description(
+                    "Changes how every picture and video in this document is written. The \
+                     SharePoint KB format (:::image) is for Knowledge Base pages. Standard \
+                     Markdown, ![alt text](address), is for SharePoint's Markdown viewer and most \
+                     other apps, which show pictures but may not play videos.",
+                ),
+                description(
+                    "Addresses and alt text are kept. Titles and other settings that the new \
+                     format has no place for are removed. Save the document to keep the change, \
+                     or go back to the page and undo it.",
+                ),
+                // One under the other: side by side they do not fit a narrow window.
+                StackPanel::new().spacing(8.0).keyed_children(buttons),
+                note,
+            )),
         )
     }
 
