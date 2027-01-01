@@ -4,7 +4,7 @@
 //! the page has loaded and said it is ready, messages for it wait here, in order.
 
 use super::ParagraphKind;
-use super::style_menu::StyleMenu;
+use super::style_menu::{Correction, StyleMenu};
 use crate::webview::*;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -30,15 +30,16 @@ pub struct Page {
 impl Page {
     /// Sets the page up once the WebView2 has its core: what it may do, where its files are,
     /// where its messages go (`on_message`, with the message as JSON), and where the styles chosen
-    /// in its menu do (`on_style`).
+    /// in its menu do (`on_style`), and the corrections (`on_correction`).
     pub fn attach(
         &mut self,
         core: CoreWebView2,
         on_message: impl Fn(String) + 'static,
         on_style: impl Fn(ParagraphKind) + Clone + 'static,
+        on_correction: impl Fn(Correction) + 'static,
     ) -> Result<()> {
         let settings = core.Settings()?;
-        // The browser's own menu stays: it has the spelling suggestions and the clipboard.
+        // The browser's own menu stays: it has the clipboard.
         settings.SetAreDefaultContextMenusEnabled(true)?;
         // A link's address shows at the bottom while the pointer is on it.
         settings.SetIsStatusBarEnabled(true)?;
@@ -79,7 +80,7 @@ impl Page {
                 super::open_url(&uri);
             }
         })?);
-        match StyleMenu::new(&core, on_style) {
+        match StyleMenu::new(&core, on_style, on_correction) {
             Ok(menu) => self.menu = Some(menu),
             Err(error) => crate::log::log!("the page's menu has no styles: {error:?}"),
         }

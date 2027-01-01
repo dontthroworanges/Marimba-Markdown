@@ -124,13 +124,15 @@ impl Editor {
                 self.ribbon(context).in_row(2),
                 // Problems show here, above the page, until closed. Always there, opened and
                 // closed, so the layout below does not change shape.
-                InfoBar::new()
-                    .severity(InfoBarSeverity::Warning)
-                    .message(self.problem.clone().unwrap_or_default())
-                    .is_open(self.problem.is_some())
-                    .is_closable(true)
-                    .on_closed(context.message(Msg::DismissProblem))
-                    .grid_row(3),
+                StackPanel::new().grid_row(3).children((
+                    InfoBar::new()
+                        .severity(InfoBarSeverity::Warning)
+                        .message(self.problem.clone().unwrap_or_default())
+                        .is_open(self.problem.is_some())
+                        .is_closable(true)
+                        .on_closed(context.message(Msg::DismissProblem)),
+                    self.github_bar(context),
+                )),
                 body.in_row(4),
                 self.status_bar(context).in_row(5),
                 settings,
@@ -478,6 +480,43 @@ impl Editor {
             .content(WebView2::new().element_ref(&self.web))
     }
 
+    /// Above the page: that the document has GitHub Markdown, and the button that changes it;
+    /// then what that did.
+    fn github_bar(&self, context: &mut ViewContext<Self>) -> View {
+        let Some(note) = &self.github else {
+            return View::empty();
+        };
+        let change: View = if note.offer {
+            Button::new()
+                .on_click(context.message(Msg::Command(Command::GitHubToSharePoint)))
+                .content("Change to SharePoint KB")
+        } else {
+            View::empty()
+        };
+        Border::new()
+            .background(ThemeBrush::LayerBackground)
+            .border_brush(DIVIDER)
+            .border_thickness(Thickness::new(0.0, 1.0, 0.0, 1.0))
+            .padding(Thickness::xy(16.0, 8.0))
+            .content(
+                Grid::new()
+                    .columns([GridLength::STAR, GridLength::Auto, GridLength::Auto])
+                    .column_spacing(8.0)
+                    .children((
+                        TextBlock::new()
+                            .text(note.text.clone())
+                            .text_wrapping(TextWrapping::Wrap)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .grid_column(0),
+                        change.in_column(1),
+                        Button::new()
+                            .on_click(context.message(Msg::DismissGitHub))
+                            .grid_column(2)
+                            .content(if note.offer { "Keep as is" } else { "Close" }),
+                    )),
+            )
+    }
+
     fn dialog(&self, context: &mut ViewContext<Self>) -> View {
         let Some(dialog) = &self.dialog else {
             return View::empty();
@@ -614,6 +653,39 @@ impl Editor {
                         .foreground(MUTED)
                         .font_size(12.0)
                         .text_wrapping(TextWrapping::Wrap),
+                )),
+            ),
+            DialogKind::MoveSection { heading, places } => (
+                "Move section",
+                "Move",
+                StackPanel::new().spacing(12.0).width(420.0).children((
+                    TextBlock::new()
+                        .text(format!(
+                            "“{}” moves with its text and the headings under it. Heading styles \
+                             do not change.",
+                            heading_label(&heading.1)
+                        ))
+                        .text_wrapping(TextWrapping::Wrap),
+                    TextBlock::new().text("Move it before"),
+                    ComboBox::new()
+                        .items_source(places.iter().map(|place| match place {
+                            // Set in by its level, as in the Navigation pane.
+                            Some((index, text)) => {
+                                let level = self.headings.get(*index).map_or(1, |h| h.level);
+                                let indent = "\u{2003}".repeat(usize::from(level.max(1)) - 1);
+                                format!("{indent}{}", heading_label(text))
+                            }
+                            None => "(End of the document)".to_string(),
+                        }))
+                        .selected_index(
+                            dialog.fields.first().and_then(|at| at.parse::<usize>().ok()),
+                        )
+                        .on_selection_changed(context.callback(|at: Option<usize>| {
+                            let at = at.map(|at| at.to_string()).unwrap_or_default();
+                            Msg::DialogField(0, at)
+                        }))
+                        .automation_name("Move it before")
+                        .width(420.0),
                 )),
             ),
             DialogKind::PandocMissing(reason) => (
@@ -2172,6 +2244,11 @@ fn title_pill(text: &'static str, color: Color, fill: Color) -> View {
                 .font_size(12.0)
                 .vertical_alignment(VerticalAlignment::Center),
         )
+}
+
+/// A heading's text, for a list or a sentence.
+fn heading_label(text: &str) -> &str {
+    if text.trim().is_empty() { "(No text)" } else { text }
 }
 
 /// A bordered message card, like Word's "This document doesn't have any headings" card.

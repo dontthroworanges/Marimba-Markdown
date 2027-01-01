@@ -11,15 +11,30 @@ pub(super) const MEDIA_FENCE: &str = "kb-media";
 pub fn parse(source: &str) -> Document {
     let prepared = wrap_media_lines(&source.replace("\r\n", "\n"));
     let arena = Arena::new();
-    let root = parse_document(&arena, &prepared, &options());
+    let root = parse_document(&arena, &prepared, &page_options());
     let mut parser = Parser {
         lines: prepared.lines().collect(),
         document: Document::default(),
     };
-    for node in root.children() {
-        parser.block(node);
+    let mut nodes = root.children().peekable();
+    while let Some(node) = nodes.next() {
+        if !is_footnote(node) {
+            parser.block(node);
+            continue;
+        }
+        // Footnotes that follow each other are kept together, as they are spaced.
+        let mut last = node;
+        while let Some(next) = nodes.next_if(|next| is_footnote(next)) {
+            last = next;
+        }
+        let raw = parser.source_between(node, last);
+        parser.push(Block::Raw(raw));
     }
     parser.document
+}
+
+fn is_footnote<'a>(node: Node<'a>) -> bool {
+    matches!(node.data().value, NodeValue::FootnoteDefinition(_))
 }
 
 /// A heading in Markdown source, for the Navigation pane in the Markdown view.
@@ -30,6 +45,8 @@ pub struct SourceHeading {
     pub text: String,
     /// The line it starts on, from 0.
     pub line: usize,
+    /// Whether it is on the page itself, not in a list or a quote.
+    pub top: bool,
 }
 
 /// The headings of Markdown `source`, in order. Parsed as a page is, so `#` lines in code
@@ -56,6 +73,9 @@ pub fn headings(source: &str) -> Vec<SourceHeading> {
                 level: heading.level,
                 text: text.trim().to_string(),
                 line: node.data().sourcepos.start.line.saturating_sub(1),
+                top: node
+                    .parent()
+                    .is_some_and(|parent| matches!(parent.data().value, NodeValue::Document)),
             })
         })
         .collect()
@@ -72,6 +92,16 @@ pub(crate) fn options() -> Options<'static> {
     extension.math_dollars_block = true;
     extension.wikilinks_title_after_pipe = true;
     extension.front_matter_delimiter = Some("---".into());
+    options
+}
+
+/// The same, with what GitHub adds and the editor keeps as written: alerts and footnotes. Each
+/// footnote stays where it is on the page.
+pub(super) fn page_options() -> Options<'static> {
+    let mut options = options();
+    options.extension.alerts = true;
+    options.extension.footnotes = true;
+    options.parse.leave_footnote_definitions = true;
     options
 }
 
@@ -198,9 +228,13 @@ impl Parser<'_> {
     }
 
     fn source_of<'a>(&self, node: Node<'a>) -> String {
-        let position = node.data().sourcepos;
-        let start = position.start.line.saturating_sub(1);
-        let end = position.end.line.min(self.lines.len());
+        self.source_between(node, node)
+    }
+
+    /// The lines from the start of `first` to the end of `last`.
+    fn source_between<'a>(&self, first: Node<'a>, last: Node<'a>) -> String {
+        let start = first.data().sourcepos.start.line.saturating_sub(1);
+        let end = last.data().sourcepos.end.line.min(self.lines.len());
         let text = self.lines.get(start..end).unwrap_or_default().join("\n");
         unwrap_media_lines(&text)
     }

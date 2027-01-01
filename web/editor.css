@@ -235,6 +235,19 @@ html, body {
   font: 0.75rem "Segoe UI", sans-serif;
   user-select: none;
 }
+/* A GitHub alert, in GitHub's color for its kind. */
+.card[data-alert] { border-left: 4px solid var(--alert); }
+.card[data-alert] .card-header .title { color: var(--alert); font-weight: 600; }
+.card[data-alert="note"] { --alert: #0969da; }
+.card[data-alert="tip"] { --alert: #1a7f37; }
+.card[data-alert="important"] { --alert: #8250df; }
+.card[data-alert="warning"] { --alert: #9a6700; }
+.card[data-alert="caution"] { --alert: #cf222e; }
+:root.dark-page .card[data-alert="note"] { --alert: #4493f8; }
+:root.dark-page .card[data-alert="tip"] { --alert: #3fb950; }
+:root.dark-page .card[data-alert="important"] { --alert: #ab7df8; }
+:root.dark-page .card[data-alert="warning"] { --alert: #d29922; }
+:root.dark-page .card[data-alert="caution"] { --alert: #f85149; }
 .card-header .title { flex: 0 0 auto; }
 .card-header .note { flex: 1 1 auto; }
 .card-header input {

@@ -495,6 +495,19 @@ pub struct HeadingInfo {
     pub level: u8,
     pub text: String,
     pub position: i32,
+    /// Whether it is on the page itself, not in a list or a quote: it has a section to move.
+    pub top: bool,
+}
+
+/// A heading as it was when the app last read the page: by index, with its text.
+type KnownHeading = (usize, String);
+
+/// What is said about the open document's GitHub Markdown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GitHubNote {
+    pub text: String,
+    /// With the button that changes it to SharePoint's form.
+    pub offer: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -538,6 +551,8 @@ pub enum Command {
     Image(ImageCommand),
     /// Document Properties › Picture format: write every picture on the page this way.
     PictureFormat(PictureSyntax),
+    /// Write the document's GitHub pictures and equations as SharePoint does.
+    GitHubToSharePoint,
     Kind(ParagraphKind),
     List(ListKind),
     ToggleDone,
@@ -617,6 +632,12 @@ pub enum DialogKind {
     Rename,
     /// Document Properties › Edit Dictionary: the words, one on each line.
     Dictionary,
+    /// Navigation › Move section: this heading, before one of these or (None) to the end. The
+    /// field is the index of the place chosen.
+    MoveSection {
+        heading: KnownHeading,
+        places: Vec<Option<KnownHeading>>,
+    },
     /// Export needs Pandoc, and there is none, or (for this reason) not one that can be used.
     PandocMissing(Option<String>),
     /// The page was exported to this file; the fields are what to know about it.
@@ -665,6 +686,10 @@ pub enum Msg {
     PageCore(crate::webview::CoreWebView2),
     /// A message from the page, as JSON.
     Page(String),
+    /// The page's reply about its right-click menu, with the corrections for the word in it.
+    MenuReady(Value),
+    /// A correction chosen in that menu.
+    MenuCorrection(style_menu::Correction),
     Failed(String),
     /// A window-wide shortcut, from wherever focus is.
     AppShortcut(Shortcut),
@@ -758,6 +783,10 @@ pub enum Msg {
     /// A choice in that menu: the selected headings' new level, or `None` to make them
     /// paragraphs.
     HeadingLevel(Option<u8>),
+    /// Move section in that menu, for the heading at this index: asks where to.
+    MoveSection(usize),
+    /// The bar about the document's GitHub Markdown was closed.
+    DismissGitHub,
     ExplorerTab(Option<String>),
     Query(String),
     Replacement(String),
@@ -927,7 +956,19 @@ enum Purpose {
         headings: Vec<(usize, String)>,
         level: Option<u8>,
     },
+    /// Move this heading of the Markdown view, and what is under it, before another or to the
+    /// end.
+    MoveSection {
+        heading: KnownHeading,
+        before: Option<KnownHeading>,
+    },
+    /// Write its GitHub pictures and equations as SharePoint does.
+    GitHubToSharePoint,
 }
+
+/// Said when Navigation › Move section could not be done.
+const NOT_MOVED: &str =
+    "That section could not be moved there. Cut and paste it in the page instead.";
 
 /// The app's name, in the title bar and Settings › About.
 pub const APP_NAME: &str = "Marimba Markdown";
@@ -1270,6 +1311,8 @@ pub struct Editor {
     dialog: Option<Dialog>,
     /// What changing the open document's picture format did, said in Document Properties.
     picture_note: Option<String>,
+    /// The open document's GitHub Markdown: the offer to change it, or what that did.
+    github: Option<GitHubNote>,
     /// The picture or video being edited in the dialog, with all its attributes.
     pending_media: Option<Media>,
     status: String,
@@ -1329,6 +1372,9 @@ pub struct Editor {
     advance_after_replace: bool,
     /// The Windows spell checker, created when the Spelling pane first opens.
     speller: spelling::Speller,
+    /// For the page's right-click menu, which cannot wait for a check of the whole page.
+    menu_speller: spelling::Speller,
+    menu_task: Option<ComponentTask>,
     /// The check under way: its number, and its task once the page has sent its prose.
     spell_check: Option<(u64, Option<ComponentTask>)>,
     last_spell_check: u64,
@@ -1639,6 +1685,7 @@ impl Component for Editor {
             update_tick: None,
             dialog: None,
             picture_note: None,
+            github: None,
             pending_media: None,
             status: "Ready".into(),
             window: context.window(),
@@ -1691,6 +1738,8 @@ impl Component for Editor {
             current_match: None,
             advance_after_replace: false,
             speller: Default::default(),
+            menu_speller: spelling::Speller::default(),
+            menu_task: None,
             spell_check: None,
             last_spell_check: 0,
             spelling_afresh: true,
@@ -1795,6 +1844,7 @@ impl Editor {
             Msg::PageCore(core) => {
                 let sender = context.sender();
                 let styles = context.sender();
+                let corrections = context.sender();
                 if let Err(error) = self.page.attach(
                     core,
                     move |json| {
@@ -1803,11 +1853,21 @@ impl Editor {
                     move |kind| {
                         styles.send(Msg::MenuStyle(kind));
                     },
+                    move |correction| {
+                        corrections.send(Msg::MenuCorrection(correction));
+                    },
                 ) {
                     self.report(format!("The page could not be set up: {error}"));
                 }
             }
             Msg::Page(json) => self.from_page(&json, context),
+            Msg::MenuReady(reply) => self.page.menu_reply(&reply),
+            // Left alone by the page if the word is no longer there.
+            Msg::MenuCorrection(style_menu::Correction { from, to, word, text }) => {
+                self.page
+                    .post(json!({ "type": "replace", "changes": [[from, to, text, word]] }));
+                self.focus_page();
+            }
             Msg::Failed(error) => {
                 crate::log::log!("failed: {error}");
                 self.report(error);
@@ -1946,6 +2006,7 @@ impl Editor {
                 }
             }
             Msg::DismissProblem => self.problem = None,
+            Msg::DismissGitHub => self.github = None,
             Msg::WindowSize(size) => {
                 self.window_width = size.width;
                 self.window_height = size.height;
@@ -2238,6 +2299,7 @@ impl Editor {
             Msg::HeadingClicked(index) => self.click_heading(index),
             Msg::HeadingMenu(place) => self.open_heading_menu(&place, context),
             Msg::HeadingLevel(level) => self.set_heading_level(level),
+            Msg::MoveSection(index) => self.ask_where_to_move(index),
             Msg::ExplorerTab(Some(text)) => {
                 self.explorer_tab = match text.as_str() {
                     "Find" => ExplorerTab::Find,
@@ -2540,7 +2602,7 @@ impl Editor {
             // A click or typing in the page: styles are for the cursor again.
             "used" => self.selected_headings.clear(),
             "state" => self.read_state(&message),
-            "menu" => self.page.menu_reply(&message),
+            "menu" => self.open_page_menu(message, context),
             // The page has its cursor back after Home › Clipboard: the command can run there.
             "clipboard" => {
                 if let Some(command) = message["name"].as_str().and_then(ClipboardCommand::from_name) {
@@ -2558,6 +2620,7 @@ impl Editor {
                                 text: heading["text"].as_str()?.to_string(),
                                 // The cursor goes at the start of the heading's text.
                                 position: heading["pos"].as_i64()? as i32 + 1,
+                                top: heading["top"].as_bool().unwrap_or(false),
                             })
                         })
                         .collect();
@@ -2740,6 +2803,10 @@ impl Editor {
                 let markdown = message["markdown"].as_str().unwrap_or_default();
                 self.set_source_level(markdown, &headings, level);
             }
+            Purpose::MoveSection { heading, before } => {
+                let markdown = message["markdown"].as_str().unwrap_or_default();
+                self.move_source_section(markdown, &heading, before.as_ref());
+            }
             Purpose::Spelling => {
                 // If another request was sent since, its reply is the one to check.
                 if id == self.last_spell_check {
@@ -2801,6 +2868,45 @@ impl Editor {
                 Mode::Visual => self.change_dictionary(words),
             },
             Purpose::PictureFormat(format) => self.pictures_read(id, format, &message),
+            Purpose::GitHubToSharePoint => self.github_read(id, &message),
+        }
+    }
+
+    /// The page's content, `message`, asked for to write its GitHub Markdown as SharePoint does:
+    /// sends it back so, as one edit to undo, and says what was done.
+    fn github_read(&mut self, id: u64, message: &Value) {
+        let (document, done) = match message["markdown"].as_str() {
+            Some(markdown) => {
+                let (changed, done) = github_to_sharepoint_in_source(markdown);
+                if done.any() {
+                    self.page
+                        .post(json!({ "type": "setSource", "markdown": changed }));
+                }
+                (parse(&changed), done)
+            }
+            None => {
+                let mut document = Document {
+                    properties: Properties::None,
+                    blocks: bridge::from_pm(&message["doc"]),
+                };
+                let done = github_to_sharepoint(&mut document);
+                if done.any() {
+                    self.page.post(json!({
+                        "type": "update",
+                        "id": id,
+                        "doc": bridge::to_pm(&document),
+                    }));
+                }
+                (document, done)
+            }
+        };
+        crate::log::log!("GitHub Markdown changed: {done:?}");
+        self.github = Some(GitHubNote {
+            text: github_done_note(done, github_markdown(&document)),
+            offer: false,
+        });
+        if self.self_test.is_some() {
+            self.finish_self_test();
         }
     }
 
@@ -3052,6 +3158,7 @@ impl Editor {
         self.document_theme_choice = None;
         self.document_template_choice = None;
         self.picture_note = None;
+        self.github = None;
         self.apply_document_theme();
         self.mode = Mode::Visual;
         self.source_snapshot = None;
@@ -3156,6 +3263,10 @@ impl Editor {
             Command::PictureFormat(format) => {
                 let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
                 self.request(Purpose::PictureFormat(format), what);
+            }
+            Command::GitHubToSharePoint => {
+                let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
+                self.request(Purpose::GitHubToSharePoint, what);
             }
             Command::Properties => {
                 self.picture_note = None;
@@ -3392,6 +3503,7 @@ impl Editor {
             | DialogKind::Discard(_)
             | DialogKind::Rename
             | DialogKind::Dictionary
+            | DialogKind::MoveSection { .. }
             | DialogKind::PandocMissing(_)
             | DialogKind::Exported(_)
             | DialogKind::Imported(_)
@@ -3514,6 +3626,12 @@ impl Editor {
                 }));
             }
             DialogKind::Imported(_) => self.focus_page(),
+            DialogKind::MoveSection { heading, places } => {
+                let place = field(0).parse().ok().and_then(|at: usize| places.get(at));
+                if let Some(before) = place {
+                    self.move_section(heading, before.clone());
+                }
+            }
             DialogKind::Rename => {
                 self.rename(&field(0));
                 self.focus_page();
@@ -3617,7 +3735,10 @@ impl Editor {
                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
                 // Saved with the properties' new names.
                 let text = document_theme::renamed_old_keys(text);
-                self.load(parse(&text));
+                let document = parse(&text);
+                let found = github_markdown(&document);
+                self.load(document);
+                self.github = github_offer(found).map(|text| GitHubNote { text, offer: true });
                 self.status = format!("Opened {}", file_name(&path));
                 self.problem = None;
                 self.remember_file(&path);
@@ -3933,6 +4054,25 @@ impl Editor {
                     }
                     self.set_heading_level((level > 0).then_some(level));
                 }
+                // KB_SELF_TEST_MOVE: move the section of the heading with this text, before the
+                // one after a ">" or else to the end, as the Navigation pane's menu does.
+                if let Ok(wanted) = std::env::var("KB_SELF_TEST_MOVE") {
+                    let (heading, before) = wanted.split_once('>').unwrap_or((&wanted, ""));
+                    let known = |text: &str| {
+                        let at = self.headings.iter().position(|found| found.text == text)?;
+                        Some((at, text.to_string()))
+                    };
+                    let before = known(before);
+                    if let Some(heading) = known(heading) {
+                        self.move_section(heading, before);
+                    }
+                }
+                // KB_SELF_TEST_GITHUB: write GitHub Markdown as SharePoint does.
+                if std::env::var_os("KB_SELF_TEST_GITHUB").is_some() {
+                    crate::log::log!("self-test: {:?}", self.github);
+                    // The page's reply ends the test (see `github_read`).
+                    return self.run(Command::GitHubToSharePoint);
+                }
                 // KB_SELF_TEST_EXPORT: export to this .docx, .odt, .html or .pdf file before saving.
                 match std::env::var_os("KB_SELF_TEST_EXPORT").map(PathBuf::from) {
                     Some(target) => {
@@ -4033,6 +4173,56 @@ fn picture_format_note(format: PictureSyntax, done: Switched) -> String {
                  the SharePoint KB format needs a line of its own.";
     }
     note
+}
+
+/// "1 alert", "2 alerts", joined with "and"; empty if there are none of any.
+fn counted(things: &[(usize, &str)]) -> String {
+    let some: Vec<String> = things
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| format!("{count} {name}{}", if *count == 1 { "" } else { "s" }))
+        .collect();
+    some.join(" and ")
+}
+
+/// What of a page's GitHub Markdown SharePoint has no form for, in a sentence of its own.
+fn github_kept(found: GitHubMarkdown) -> String {
+    let kept = counted(&[(found.alerts, "alert"), (found.footnotes, "footnote")]);
+    if kept.is_empty() {
+        return kept;
+    }
+    let (have, stay) = if found.alerts + found.footnotes == 1 {
+        ("has", "stays")
+    } else {
+        ("have", "stay")
+    };
+    format!(" {kept} {have} no SharePoint form and {stay} as written.")
+}
+
+/// The offer to change a page just opened to SharePoint's form, if it has GitHub Markdown that
+/// can be.
+fn github_offer(found: GitHubMarkdown) -> Option<String> {
+    let changes = found.convertible;
+    (found.is_github() && changes.any()).then(|| {
+        format!(
+            "This document has GitHub Markdown. {} can be changed to the SharePoint KB format.{}",
+            counted(&[(changes.pictures, "picture"), (changes.equations, "equation")]),
+            github_kept(found)
+        )
+    })
+}
+
+/// What changing a page's GitHub Markdown did, for the user; `left` is what it still has.
+fn github_done_note(done: Converted, left: GitHubMarkdown) -> String {
+    let changed = counted(&[(done.pictures, "picture"), (done.equations, "equation")]);
+    let note = if !done.any() {
+        "There was nothing to change to the SharePoint KB format.".to_string()
+    } else if done.pictures + done.equations == 1 {
+        format!("{changed} was changed to the SharePoint KB format. Undo changes it back.")
+    } else {
+        format!("{changed} were changed to the SharePoint KB format. Undo changes them back.")
+    };
+    note + &github_kept(left)
 }
 
 /// A file name from the page's first heading, as SharePoint page names usually match it.
@@ -4154,6 +4344,7 @@ fn source_headings(text: &str) -> Vec<HeadingInfo> {
                 level: heading.level,
                 text: heading.text,
                 position: *starts.get(heading.line)?,
+                top: heading.top,
             })
         })
         .collect()
@@ -4364,7 +4555,11 @@ impl Editor {
             return;
         };
         self.selected_headings.menu(index);
-        match heading_menu::open(place, self.selected_level(), &context.sender()) {
+        // One section at a time.
+        let movable = (self.selected_headings.iter().count() == 1
+            && !self.section_places(index).is_empty())
+        .then_some(index);
+        match heading_menu::open(place, self.selected_level(), movable, &context.sender()) {
             Ok(menu) => self.heading_menu = Some(menu),
             Err(error) => crate::log::log!("could not open the headings' menu: {error:?}"),
         }
@@ -4403,6 +4598,88 @@ impl Editor {
         }));
         // So that Ctrl+Z undoes it.
         self.focus_web();
+    }
+
+    /// Where the section of the heading at `index` can be moved (see `section_places`).
+    fn section_places(&self, index: usize) -> Vec<Option<usize>> {
+        let levels: Vec<Option<u8>> = self
+            .headings
+            .iter()
+            .map(|heading| heading.top.then_some(heading.level))
+            .collect();
+        section_places(&levels, index)
+    }
+
+    /// Navigation › Move section: asks where to move the heading at `index`.
+    fn ask_where_to_move(&mut self, index: usize) {
+        let known = |index: usize| {
+            let heading = self.headings.get(index)?;
+            Some((index, heading.text.clone()))
+        };
+        let Some(heading) = known(index) else {
+            return;
+        };
+        let places: Vec<_> = self
+            .section_places(index)
+            .into_iter()
+            .map(|place| place.and_then(known))
+            .collect();
+        if places.is_empty() {
+            return;
+        }
+        self.dialog = Some(Dialog {
+            kind: DialogKind::MoveSection { heading, places },
+            fields: vec!["0".into()],
+        });
+    }
+
+    /// Moves a heading and everything under it before another heading, or to the end, as one
+    /// edit.
+    fn move_section(&mut self, heading: KnownHeading, before: Option<KnownHeading>) {
+        if self.mode == Mode::Source {
+            self.request(Purpose::MoveSection { heading, before }, "markdown");
+            return;
+        }
+        let place = |(index, text): &KnownHeading| {
+            let heading = self.headings.get(*index).filter(|now| now.text == *text)?;
+            // The page counts from the heading itself, not the start of its text.
+            Some(json!({ "pos": heading.position - 1, "text": text }))
+        };
+        let from = place(&heading);
+        let to = before.as_ref().map(place);
+        let (Some(from), None | Some(Some(_))) = (from, &to) else {
+            return self.report(NOT_MOVED.into());
+        };
+        self.edit(json!({ "name": "moveSection", "heading": from, "before": to.flatten() }));
+    }
+
+    /// The same in the Markdown view, whose text is `markdown`.
+    fn move_source_section(
+        &mut self,
+        markdown: &str,
+        heading: &KnownHeading,
+        before: Option<&KnownHeading>,
+    ) {
+        if self.mode != Mode::Source {
+            return;
+        }
+        // The text may have changed since the headings were last read.
+        let now = source_headings(markdown);
+        let unchanged = std::iter::once(heading)
+            .chain(before)
+            .all(|(index, text)| now.get(*index).is_some_and(|heading| heading.text == *text));
+        let moved = unchanged
+            .then(|| move_section(markdown, heading.0, before.map(|(index, _)| *index)))
+            .flatten();
+        let Some((markdown, index)) = moved else {
+            return self.report(NOT_MOVED.into());
+        };
+        let position = source_headings(&markdown).get(index).map(|heading| heading.position);
+        self.page
+            .post(json!({ "type": "setSource", "markdown": markdown }));
+        if let Some(position) = position {
+            self.select(position, position, 0.0);
+        }
     }
 
     /// Gives headings of the Markdown view, whose text is `markdown`, `level`, or makes them
@@ -4528,6 +4805,28 @@ impl Editor {
         if let Some((_, Some(task))) = self.spell_check.take() {
             task.cancel();
         }
+    }
+
+    /// The page's reply about its right-click menu: opens it, first finding the corrections for
+    /// the misspelled word it was asked for on, if any, in the background.
+    fn open_page_menu(&mut self, mut reply: Value, context: &ComponentContext<Self>) {
+        // (A word with Markdown inside it is left to the user, as in the Spelling pane.)
+        let word = reply["misspelled"]["word"]
+            .as_str()
+            .filter(|word| word.chars().all(|c| !"*_~=`[]()<>\\".contains(c)))
+            .map(str::to_string);
+        let Some(word) = word else {
+            return self.page.menu_reply(&reply);
+        };
+        let speller = self.menu_speller.clone();
+        self.menu_task = Some(context.spawn_background(move |_| {
+            match speller.suggestions(&word) {
+                Ok(suggestions) => reply["misspelled"]["suggestions"] = json!(suggestions),
+                // The browser's own may be there.
+                Err(error) => crate::log::log!("no suggestions for the menu: {error}"),
+            }
+            Msg::MenuReady(reply)
+        }));
     }
 
     fn wants_suggestions(&self) -> bool {
@@ -5033,11 +5332,27 @@ mod tests {
     }
 
     #[test]
+    fn github_markdown_is_offered_to_be_changed() {
+        let offer = |page: &str| github_offer(github_markdown(&parse(page)));
+        assert_eq!(
+            offer("> [!NOTE]\n> A\n\n![A](a.png)\n\n![B](b.png)\n\n```math\nx\n```\n").as_deref(),
+            Some(
+                "This document has GitHub Markdown. 2 pictures and 1 equation can be changed to \
+                 the SharePoint KB format. 1 alert has no SharePoint form and stays as written."
+            )
+        );
+        // Nothing to change, or nothing of GitHub's.
+        assert_eq!(offer("> [!NOTE]\n> A\n"), None);
+        assert_eq!(offer("![A](a.png)\n"), None);
+    }
+
+    #[test]
     fn a_new_page_is_named_after_its_first_heading() {
         let heading = |text: &str| HeadingInfo {
             level: 1,
             text: text.into(),
             position: 1,
+            top: true,
         };
         assert_eq!(suggested_name(&[heading("Reset: a password?")]), "Reset a password.md");
         assert_eq!(suggested_name(&[]), "Untitled.md");

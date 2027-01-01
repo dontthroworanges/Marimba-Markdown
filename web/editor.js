@@ -26,8 +26,9 @@
 //                                 the app then runs the browser's cut, copy, paste or
 //                                 pasteAndMatchStyle here (`Page::editing_command`)
 //   watchUse {on}                 send `used` at the next click or key in the page
-//   menu {id}                     reply menu {id, styles, kind, level}: whether the right-click
-//                                 menu can offer styles, and the style in use
+//   menu {id}                     reply menu {id, styles, kind, level, misspelled}: whether the
+//                                 right-click menu can offer styles, and the style in use; and
+//                                 the underlined word it is for, {from, to, word}
 //   diagrams {id, sources, png}   reply {id, diagrams}: the Mermaid diagrams with these sources
 //                                 drawn for an export (see `exportDiagrams`)
 //   command {name: 'diagram', action: 'edit' | 'remove'}   the Diagram tab, for the selected
@@ -113,6 +114,19 @@ function element(tag, className, text) {
   return node;
 }
 
+const ALERT = /^[ \t]*>[ \t]*\[!(note|tip|important|warning|caution)\]/i;
+
+/** What Markdown kept as written is, for its card: GitHub's alerts and footnotes by name. */
+function rawKind(markdown) {
+  const alert = ALERT.exec(markdown)?.[1].toLowerCase();
+  if (alert) {
+    const name = alert[0].toUpperCase() + alert.slice(1);
+    return { title: `GitHub alert: ${name} (kept as written)`, alert };
+  }
+  if (/^ {0,3}\[\^[^\]\s]+\]:/.test(markdown)) return { title: 'GitHub footnotes (kept as written)' };
+  return { title: 'Markdown the visual editor keeps as written' };
+}
+
 /** A card's header: a title, an optional note or control, and a remove button. */
 function cardHeader(title, removeTip, onRemove, extra) {
   const header = element('div', 'card-header');
@@ -129,9 +143,10 @@ function cardHeader(title, removeTip, onRemove, extra) {
 
 /**
  * A block whose text is an attribute, edited in a text box on a card: display math and
- * Markdown the visual editor keeps as written.
+ * Markdown the visual editor keeps as written. `describe` gives the card's title, and the kind of
+ * alert it is, from the text.
  */
-function sourceBlock({ name, attribute, title, removeTip }) {
+function sourceBlock({ name, attribute, describe, removeTip }) {
   return Node.create({
     name,
     group: 'block',
@@ -158,12 +173,22 @@ function sourceBlock({ name, attribute, title, removeTip }) {
           fit(text);
           setAttrs(editor, getPos, { [attribute]: text.value });
         });
-        dom.append(cardHeader(title, removeTip, () => removeNode(editor, getPos)), text);
+        const header = cardHeader('', removeTip, () => removeNode(editor, getPos));
+        const show = (value) => {
+          const { title, alert } = describe(value);
+          header.querySelector('.title').textContent = title;
+          text.setAttribute('aria-label', title);
+          if (alert) dom.dataset.alert = alert;
+          else delete dom.dataset.alert;
+        };
+        show(text.value);
+        dom.append(header, text);
         requestAnimationFrame(() => fit(text));
         return {
           dom,
           update(updated) {
             if (updated.type.name !== name) return false;
+            show(updated.attrs[attribute]);
             if (text.value !== updated.attrs[attribute]) {
               text.value = updated.attrs[attribute];
               fit(text);
@@ -911,8 +936,8 @@ const extensions = [
   PageLink,
   sourceInline({ name: 'mathInline', className: 'math-inline', tip: 'Equation (double-click to edit)' }),
   sourceInline({ name: 'rawInline', className: 'raw-inline', tip: 'Markdown kept as written (double-click to edit)' }),
-  sourceBlock({ name: 'mathBlock', attribute: 'latex', title: 'Equation (LaTeX) – shown as $$ … $$', removeTip: 'Remove equation' }),
-  sourceBlock({ name: 'rawBlock', attribute: 'markdown', title: 'Markdown the visual editor keeps as written', removeTip: 'Remove' }),
+  sourceBlock({ name: 'mathBlock', attribute: 'latex', describe: () => ({ title: 'Equation (LaTeX) – shown as $$ … $$' }), removeTip: 'Remove equation' }),
+  sourceBlock({ name: 'rawBlock', attribute: 'markdown', describe: rawKind, removeTip: 'Remove' }),
   Media,
   WordKeys,
   FindHighlights,
@@ -1613,12 +1638,13 @@ function headingAt(pos) {
   return index;
 }
 
-/** The headings, with where each starts. */
+/** The headings, with where each starts, and whether it is on the page itself (`top`), not in a
+ * list or a quote. */
 function outline() {
   const headings = [];
-  editor.state.doc.descendants((node, pos) => {
+  editor.state.doc.descendants((node, pos, parent) => {
     if (node.type.name === 'heading') {
-      headings.push({ level: node.attrs.level, text: node.textContent, pos });
+      headings.push({ level: node.attrs.level, text: node.textContent, pos, top: parent === editor.state.doc });
       return false;
     }
     return node.type.name !== 'codeBlock';
@@ -1674,6 +1700,43 @@ function sourceWords(markdown) {
 }
 
 // ---------------------------------------------------------------- commands
+
+/** Moves a heading ({pos, text}) and everything under it before another, or to the end of the
+ * page, as one edit, and goes to it. Headings that have moved or changed since the app read them
+ * are left alone. */
+function moveSection(heading, before) {
+  let moved = null;
+  editor.commands.command(({ tr }) => {
+    const { doc } = tr;
+    const at = ({ pos, text }) => {
+      const node = pos >= 0 && pos < doc.content.size ? doc.nodeAt(pos) : null;
+      const found = node?.type.name === 'heading' && node.textContent === text && doc.resolve(pos).depth === 0;
+      return found ? node : null;
+    };
+    const first = at(heading);
+    if (!first || (before && !at(before))) return false;
+    // The empty paragraph that the editor keeps at the end stays there.
+    const last = doc.lastChild;
+    const bottom = doc.content.size - (last.type.name === 'paragraph' && !last.childCount ? last.nodeSize : 0);
+    let end = bottom;
+    doc.forEach((node, pos) => {
+      if (pos > heading.pos && pos < end && node.type.name === 'heading' && node.attrs.level <= first.attrs.level) end = pos;
+    });
+    const target = before ? before.pos : bottom;
+    if (target >= heading.pos && target <= end) return false;
+    const section = doc.slice(heading.pos, end).content;
+    tr.delete(heading.pos, end);
+    const place = tr.mapping.map(target);
+    tr.insert(place, section);
+    moved = place + 1;
+    return true;
+  });
+  if (moved === null) log('the section was not moved: the page has changed');
+  else {
+    select(moved, moved, 0);
+    sendIdle();
+  }
+}
 
 function liftQuote(chain) {
   return editor.isActive('blockquote') ? chain.lift('blockquote') : chain;
@@ -1812,6 +1875,7 @@ function run(command) {
       editor.view.focus();
       sendIdle();
       break;
+    case 'moveSection': moveSection(command.heading, command.before); break;
     case 'focus': editor.commands.focus(); break;
     case 'table': tableCommand(command); break;
     case 'linkAction': linkCommand(command); break;
@@ -2782,10 +2846,32 @@ document.addEventListener('selectionchange', () => {
 // checked again.
 let menuOpened = false;
 let menuTarget = null;
+/** The underlined word the menu was asked for on: {from, to, word}. */
+let menuWord = null;
 window.addEventListener('contextmenu', (event) => {
   menuOpened = true;
   menuTarget = event.target;
+  menuWord = misspelledAt(event);
 }, true);
+
+/** The misspelling (found by the app) under the pointer, or for the keyboard's menu key at the
+ * cursor. */
+function misspelledAt({ target, clientX, clientY, button }) {
+  const byMouse = button === 2;
+  if (mode === 'source') {
+    if (target !== source) return null;
+    const point = byMouse ? document.caretPositionFromPoint?.(clientX, clientY) : null;
+    const at = point?.offsetNode === source ? point.offset : source.selectionStart;
+    const range = sourceRanges.find((word) => !word.collapsed && word.startOffset <= at && at <= word.endOffset);
+    return range ? { from: range.startOffset, to: range.endOffset, word: range.toString() } : null;
+  }
+  if (!editor?.view.dom.contains(target) || target.closest('textarea, input')) return null;
+  const at = byMouse ? editor.view.posAtCoords({ left: clientX, top: clientY })?.pos : editor.state.selection.from;
+  if (at === undefined) return null;
+  const [found] = spellingKey.getState(editor.state).all.find(at, at);
+  if (!found || found.from === found.to) return null;
+  return { from: found.from, to: found.to, word: editor.state.doc.textBetween(found.from, found.to, '\n', '￼') };
+}
 function menuClosed() {
   if (!menuOpened) return;
   menuOpened = false;
@@ -2975,7 +3061,7 @@ host?.addEventListener('message', (event) => {
       break;
     case 'saved': saved(message.id); break;
     case 'watchUse': watchUse = message.on; break;
-    case 'menu': post({ type: 'menu', id: message.id, ...menuState() }); break;
+    case 'menu': post({ type: 'menu', id: message.id, misspelled: menuWord, ...menuState() }); break;
     case 'focus':
       if (mode === 'source') source.focus();
       else editor?.commands.focus();

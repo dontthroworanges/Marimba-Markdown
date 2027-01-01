@@ -90,8 +90,14 @@ pub struct HeadingMenu {
 }
 
 /// Opens the menu of heading styles, and Paragraph, at `place`, with a check mark at `current`,
-/// the style all the selected headings have.
-pub fn open(place: &Place, current: Option<u8>, sender: &LocalSender<Msg>) -> Result<HeadingMenu> {
+/// the style all the selected headings have. Under them is Move section, for the heading at
+/// `movable` if there is one.
+pub fn open(
+    place: &Place,
+    current: Option<u8>,
+    movable: Option<usize>,
+    sender: &LocalSender<Msg>,
+) -> Result<HeadingMenu> {
     let flyout = MenuFlyout::new()?;
     let items = flyout.Items()?;
     let mut revokers = Vec::new();
@@ -110,6 +116,21 @@ pub fn open(place: &Place, current: Option<u8>, sender: &LocalSender<Msg>) -> Re
         let sender = sender.clone();
         revokers.push(item.Click(move |_, _| {
             sender.send(Msg::HeadingLevel(level));
+        })?);
+        items.Append(&item.cast::<MenuFlyoutItemBase>()?)?;
+    }
+    if let Some(index) = movable {
+        // A divider under the styles. (The bindings have no class for it.)
+        let divider = XamlReader::Load(
+            "<MenuFlyoutSeparator \
+             xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"/>",
+        )?;
+        items.Append(&divider.cast::<MenuFlyoutItemBase>()?)?;
+        let item = MenuFlyoutItem::new()?;
+        item.SetText("Move section…")?;
+        let sender = sender.clone();
+        revokers.push(item.Click(move |_, _| {
+            sender.send(Msg::MoveSection(index));
         })?);
         items.Append(&item.cast::<MenuFlyoutItemBase>()?)?;
     }

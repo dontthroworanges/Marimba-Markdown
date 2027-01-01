@@ -1,6 +1,11 @@
+---
+MarimbaMarkdownDictionary: WinUI; odt
+---
+
 # Marimba Markdown
 
-> \[!IMPORTANT\] **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
+> [!IMPORTANT]
+> **Disclaimer:** This application is being built with AI-generated code. If you prefer not to use AI-generated software, please do not proceed.
 
 Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text editor for SharePoint specific Markdown files. The application offers a familiar, desktop based, Word-Like experience for creating and editing Markdown files specifically for the upcoming [SharePoint Knowledge Base](https://support.microsoft.com/en-us/sharepoint/knowledge-base/get-started-with-sharepoint-knowledge-base) document library feature. It is targeted at non-technical users such as content managers, human resources, marketing, business administration, etc. It does not require you to know or learn Markdown to write your KB articles. Just write documents how you are used to!
 
@@ -8,25 +13,27 @@ Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text edito
 
 ![Image of Main Application Window](/assets/MarimbaMarkdownScreenshot.png)
 
-## Highlighted Features
-
-- Easy to use visual markdown editor that Microsoft WordPad/Word users will find familiar and comfortable.
-- Assignment of heading styles which creates an easy to follow navigation structure. 
-- Easy visual mermaid chart creator and exporter. 
-- Spell check with custom dictionary, find and replace text, WCAG & PDF/UA accessibility checker. 
-- Supports both SharePoint Knowledge Base and Standard Markdown image syntax.
-- Import from Microsoft Word (.docx).
-- Export markdown files to WCAG 2.2 and PDF/UA compliant .pdf files.  
-- Also exports to .docx, .odt, and .html with custom business styles (fonts and colors). 
-- Close integration with Microsoft OneDrive and SharePoint. 
-- Built in fast, modern, and memory safe Rust language with native Microsoft WinUI 3 interface.
-
 ## Planned Features
 
 These planned features have yet to be explored so they may not be feasible to implement.
 
 - [ ] Local Document management and quick linking
 - [ ] Direct connection to SharePoint Document library
+
+## Highlighted Features
+
+- Easy to use visual markdown editor that Microsoft WordPad/Word users will find familiar and comfortable.
+- Assignment of heading styles which creates an easy to follow navigation structure.
+- Easy visual mermaid chart creator and exporter.
+- Spell check with custom dictionary, find and replace text, WCAG & PDF/UA accessibility checker.
+- Supports both SharePoint Knowledge Base and Standard Markdown image syntax.
+- Keeps GitHub alerts and footnotes as written, and can change GitHub pictures and equations to the SharePoint Knowledge Base format.
+- Move a heading and everything under it from the Navigation pane.
+- Import from Microsoft Word (.docx).
+- Export markdown files to WCAG 2.2 and PDF/UA compliant .pdf files.
+- Also exports to .docx, .odt, and .html with custom business styles (fonts and colors).
+- Close integration with Microsoft OneDrive and SharePoint.
+- Built in fast, modern, and memory safe Rust language with native Microsoft WinUI 3 interface.
 
 ## Install
 

@@ -1,5 +1,9 @@
-//! The paragraph styles in the page's right-click menu. The menu stays the browser's own (it has
-//! the spelling suggestions and the clipboard), with a Styles submenu added to it.
+//! What the app adds to the page's right-click menu, which stays the browser's own (it has the
+//! clipboard): corrections for the misspelled word clicked, and a Styles submenu.
+//!
+//! The browser has corrections too, but from its own spell checker, which checks text only when
+//! it gets to it: often not yet when a word the app has underlined is clicked. So for those
+//! words the app's take their place.
 //!
 //! Only the page knows what the cursor is in once the click has moved it, so the menu waits
 //! while the page is asked, and opens when `answer` is given its reply.
@@ -18,7 +22,25 @@ struct Waiting {
     deferral: Deferral,
 }
 
+/// A correction chosen in the menu: for `word`, at these places in the page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Correction {
+    pub from: i64,
+    pub to: i64,
+    pub word: String,
+    pub text: String,
+}
+
+/// What the browser calls its own corrections.
+const BROWSER_CORRECTION: &str = "spellCheck";
+
 pub struct StyleMenu {
+    environment: ICoreWebView2Environment9,
+    on_correction: Rc<dyn Fn(Correction)>,
+    /// Under the corrections, when the browser has nothing there.
+    spelling_separator: CoreWebView2ContextMenuItem,
+    /// The corrections' handlers, while their menu is the last one opened.
+    corrections: RefCell<Vec<EventRevoker>>,
     submenu: CoreWebView2ContextMenuItem,
     separator: CoreWebView2ContextMenuItem,
     styles: Vec<(ParagraphKind, CoreWebView2ContextMenuItem)>,
@@ -29,10 +51,11 @@ pub struct StyleMenu {
 }
 
 impl StyleMenu {
-    /// Adds the styles to the page's menu; `on_style` is told of a choice.
+    /// Adds to the page's menu; `on_style` and `on_correction` are told of a choice.
     pub fn new(
         core: &CoreWebView2,
         on_style: impl Fn(ParagraphKind) + Clone + 'static,
+        on_correction: impl Fn(Correction) + 'static,
     ) -> Result<Self> {
         let environment: ICoreWebView2Environment9 =
             core.cast::<ICoreWebView2_2>()?.Environment()?.cast()?;
@@ -42,6 +65,7 @@ impl StyleMenu {
         // Made once and used in every menu, as WebView2 recommends.
         let submenu = create("Styles", CoreWebView2ContextMenuItemKind::Submenu)?;
         let separator = create("", CoreWebView2ContextMenuItemKind::Separator)?;
+        let spelling_separator = create("", CoreWebView2ContextMenuItemKind::Separator)?;
         let children = submenu.Children()?;
         let mut styles = Vec::new();
         let mut events = Vec::new();
@@ -101,6 +125,10 @@ impl StyleMenu {
             }
         })?);
         Ok(Self {
+            environment,
+            on_correction: Rc::new(on_correction),
+            spelling_separator,
+            corrections: RefCell::default(),
             submenu,
             separator,
             styles,
@@ -111,7 +139,8 @@ impl StyleMenu {
     }
 
     /// Opens the waiting menu, now that the page has said whether styles can be used there
-    /// (`styles`) and which one is (`kind`, none if they differ).
+    /// (`styles`) and which one is (`kind`, none if they differ), and what misspelled word is
+    /// there (`misspelled`), to which the app has added its `suggestions`.
     pub fn answer(&self, message: &Value) {
         let waiting = {
             let mut waiting = self.waiting.borrow_mut();
@@ -121,8 +150,15 @@ impl StyleMenu {
             waiting.take()
         };
         let Some(menu) = waiting else { return };
+        if let Err(error) = self.add_corrections(&menu.args, &message["misspelled"]) {
+            crate::log::log!("adding corrections to the page's menu failed: {error:?}");
+        }
         if message["styles"].as_bool() == Some(true)
-            && let Err(error) = self.add(&menu.args, shown_kind(message))
+            && let Err(error) = self.add(
+                &menu.args,
+                shown_kind(message),
+                message["misspelled"]["suggestions"].is_array(),
+            )
         {
             crate::log::log!("adding styles to the page's menu failed: {error:?}");
         }
@@ -131,10 +167,71 @@ impl StyleMenu {
         }
     }
 
+    /// Puts the app's corrections for `misspelled` first in the menu, in place of the browser's.
+    fn add_corrections(
+        &self,
+        args: &CoreWebView2ContextMenuRequestedEventArgs,
+        misspelled: &Value,
+    ) -> Result<()> {
+        let Some(suggestions) = misspelled["suggestions"].as_array() else {
+            return Ok(());
+        };
+        let (Some(from), Some(to), Some(word)) = (
+            misspelled["from"].as_i64(),
+            misspelled["to"].as_i64(),
+            misspelled["word"].as_str(),
+        ) else {
+            return Ok(());
+        };
+        let items = args.MenuItems()?;
+        let mut browser_has_spelling = false;
+        for index in (0..items.Size()?).rev() {
+            let name = items.GetAt(index)?.Name()?;
+            browser_has_spelling |= name == BROWSER_CORRECTION || name == "addToDictionary";
+            if name == BROWSER_CORRECTION {
+                items.RemoveAt(index)?;
+            }
+        }
+        let create = |label: &str| {
+            self.environment.CreateContextMenuItem(
+                // A single & would underline the letter after it.
+                &label.replace('&', "&&"),
+                None::<&IRandomAccessStream>,
+                CoreWebView2ContextMenuItemKind::Command,
+            )
+        };
+        let mut events = Vec::new();
+        let mut at = 0;
+        for text in suggestions.iter().filter_map(Value::as_str) {
+            let item = create(text)?;
+            let on_correction = Rc::clone(&self.on_correction);
+            let correction = Correction {
+                from,
+                to,
+                word: word.to_string(),
+                text: text.to_string(),
+            };
+            events.push(item.CustomItemSelected(move |_, _| on_correction(correction.clone()))?);
+            items.InsertAt(at, &item)?;
+            at += 1;
+        }
+        if at == 0 {
+            items.InsertAt(0, &create("(No spelling suggestions)")?)?;
+            at = 1;
+        }
+        // The browser's own separator is still there, perhaps under its Add to dictionary.
+        if !browser_has_spelling {
+            items.InsertAt(at, &self.spelling_separator)?;
+        }
+        *self.corrections.borrow_mut() = events;
+        Ok(())
+    }
+
     fn add(
         &self,
         args: &CoreWebView2ContextMenuRequestedEventArgs,
         current: Option<ParagraphKind>,
+        corrected: bool,
     ) -> Result<()> {
         self.current.set(current);
         for (kind, item) in &self.styles {
@@ -150,16 +247,17 @@ impl StyleMenu {
             ));
         }
         crate::log::log!("page menu: {names:?}, style {current:?}");
-        let at = styles_place(&names) as u32;
+        let at = styles_place(&names, corrected) as u32;
         items.InsertAt(at, &self.submenu)?;
         items.InsertAt(at + 1, &self.separator)
     }
 }
 
 /// Where the styles go among the menu's items (each one's name, and whether it is a separator):
-/// first, but below the spelling suggestions and their separator.
-fn styles_place(items: &[(String, bool)]) -> usize {
-    if !items.first().is_some_and(|(name, _)| name == "spellCheck") {
+/// first, but below the spelling suggestions (the browser's, or if `corrected` the app's) and
+/// their separator.
+fn styles_place(items: &[(String, bool)], corrected: bool) -> usize {
+    if !corrected && !items.first().is_some_and(|(name, _)| name == BROWSER_CORRECTION) {
         return 0;
     }
     items
@@ -192,11 +290,13 @@ mod tests {
 
     #[test]
     fn styles_come_first_but_below_the_spelling_suggestions() {
-        assert_eq!(styles_place(&items(&["undo", "separator", "cut"])), 0);
+        assert_eq!(styles_place(&items(&["undo", "separator", "cut"]), false), 0);
         let misspelled = ["spellCheck", "spellCheck", "addToDictionary", "separator", "cut"];
-        assert_eq!(styles_place(&items(&misspelled)), 4);
-        assert_eq!(styles_place(&items(&["spellCheck"])), 0);
-        assert_eq!(styles_place(&[]), 0);
+        assert_eq!(styles_place(&items(&misspelled), false), 4);
+        assert_eq!(styles_place(&items(&["spellCheck"]), false), 0);
+        assert_eq!(styles_place(&[], false), 0);
+        // The app's own have no name.
+        assert_eq!(styles_place(&items(&["", "", "separator", "cut"]), true), 3);
     }
 
     #[test]

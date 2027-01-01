@@ -19,6 +19,8 @@ impl Editor {
             self.template_card(context),
             section("Picture format"),
             self.picture_format_card(context),
+            section("GitHub Markdown"),
+            self.github_card(context),
             section("Dictionary"),
             self.dictionary_card(context),
             section("Theme"),
@@ -135,6 +137,31 @@ impl Editor {
                 ),
                 // One under the other: side by side they do not fit a narrow window.
                 StackPanel::new().spacing(8.0).keyed_children(buttons),
+                note,
+            )),
+        )
+    }
+
+    /// Writes the document's GitHub Markdown as SharePoint does, in either view.
+    fn github_card(&self, context: &mut ViewContext<Self>) -> View {
+        let note: View = match &self.github {
+            Some(note) => TextBlock::new()
+                .text(note.text.clone())
+                .text_wrapping(TextWrapping::Wrap)
+                .into(),
+            None => View::empty(),
+        };
+        card_border().content(
+            StackPanel::new().spacing(12.0).children((
+                description(
+                    "For a document from GitHub that is to be a Knowledge Base page. Changes \
+                     pictures on a line of their own, <img> ones too (without their size), and \
+                     GitHub's math to the SharePoint KB format. Alerts, such as [!NOTE], and \
+                     footnotes have no SharePoint form and stay as they are written.",
+                ),
+                Button::new()
+                    .on_click(context.message(Msg::Command(Command::GitHubToSharePoint)))
+                    .content("Change to SharePoint KB format"),
                 note,
             )),
         )

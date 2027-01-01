@@ -70,11 +70,8 @@ impl Speller {
             state.paragraphs.clear();
         }
         let state = &mut *state;
-        if state.checker.is_none() {
-            match multithreaded().and_then(|()| Checker::new()) {
-                Ok(checker) => state.checker = Some(checker),
-                Err(error) => return Some(Err(error)),
-            }
+        if let Err(error) = state.start() {
+            return Some(Err(error));
         }
         let checker = state.checker.as_ref()?;
         let mut checked = HashMap::new();
@@ -135,6 +132,42 @@ impl Speller {
             }
         }
         Some(Ok(Found { issues, more }))
+    }
+}
+
+impl Speller {
+    /// What could replace `word`. For a background thread.
+    pub fn suggestions(&self, word: &str) -> Result<Vec<String>> {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(known) = state.suggestions.get(word) {
+            return Ok(known.clone());
+        }
+        state.start()?;
+        let checker = state.checker.as_ref().ok_or_else(windows_core::Error::empty)?;
+        // The checker's own correction is not among what it suggests.
+        let own = checker.check(word)?.into_iter().find(|found| found.word == word);
+        let mut suggestions: Vec<String> = own.and_then(|found| found.replacement).into_iter().collect();
+        for suggestion in checker.suggest(word)? {
+            if suggestions.len() < MAX_SUGGESTIONS && !suggestions.contains(&suggestion) {
+                suggestions.push(suggestion);
+            }
+        }
+        state.suggestions.insert(word.to_string(), suggestions.clone());
+        Ok(suggestions)
+    }
+}
+
+impl State {
+    /// Makes the checker, if there is none yet.
+    fn start(&mut self) -> Result<()> {
+        if self.checker.is_none() {
+            multithreaded()?;
+            self.checker = Some(Checker::new()?);
+        }
+        Ok(())
     }
 }
 
