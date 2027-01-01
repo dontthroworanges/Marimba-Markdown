@@ -27,15 +27,9 @@ The app checks for updates when it starts. When a new version is ready, click "R
    Remove-ItemProperty "HKCU:\Software\Classes\.md\OpenWithProgids", "HKCU:\Software\Classes\.markdown\OpenWithProgids" -Name "MarimbaMarkdown.Markdown"
    ```
 
-## Code signing policy
+## Privacy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-Signing is being set up, so releases are not signed yet.
-
-- Committers and reviewers: [dontthroworanges](https://github.com/dontthroworanges)
-- Approvers: [dontthroworanges](https://github.com/dontthroworanges)
-- Privacy policy: [PRIVACY.md](PRIVACY.md)
+See the privacy policy: [PRIVACY.md](PRIVACY.md)
 
 ## Current Features
 
