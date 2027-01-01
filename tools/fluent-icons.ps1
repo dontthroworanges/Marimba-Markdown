@@ -1,5 +1,7 @@
 # Regenerates src/app/view/icons.rs and assets/FluentSystemIcons-Regular.ttf:
 #   pwsh tools/fluent-icons.ps1 -Out src/app/view/icons.rs -Font assets/FluentSystemIcons-Regular.ttf
+# then, as a fresh font has no two-color icons (needs Python with fonttools):
+#   python tools/icon-accents.py
 param([string]$Out, [string]$Font)
 # Downloads Microsoft's Fluent UI System Icons font (regular) and its map of icon names to code
 # points, at a fixed commit, and writes each icon's 20-pixel glyph as a `FontIcon` glyph.

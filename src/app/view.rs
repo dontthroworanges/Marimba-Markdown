@@ -3,6 +3,7 @@
 use super::*;
 use crate::accessibility::{self, Severity};
 
+mod icon_layers;
 pub(super) mod icons;
 mod properties_page;
 mod ribbon;
@@ -1249,6 +1250,28 @@ fn fluent_icon(glyph: &str, size: f64) -> View {
         .width(size)
         .height(size)
         .slot(ViewboxSlot::Child, icon)
+}
+
+/// A ribbon icon at 20 pixels, part of it in the accent color if it has layers (`icon_layers`):
+/// two glyphs of the icon font, one over the other. Greyed out, or in a contrast theme, whose
+/// few colors have meanings of their own, both take the button's text color.
+fn ribbon_icon(glyph: &str, enabled: bool) -> View {
+    let Some((base, accent)) = icon_layers::layers(glyph) else {
+        return fluent_icon(glyph, 20.0);
+    };
+    let color = (enabled && !theme::high_contrast()).then_some(ThemeBrush::AccentText);
+    Grid::new()
+        .width(20.0)
+        .height(20.0)
+        .children((
+            FontIcon::new().glyph(base).width(20.0).height(20.0),
+            FontIcon::new()
+                .glyph(accent)
+                .theme_foreground(color)
+                .width(20.0)
+                .height(20.0),
+        ))
+        .into()
 }
 
 impl Editor {

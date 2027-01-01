@@ -3274,6 +3274,8 @@ pub mod public {
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct FontIcon {
         glyph: Property<String>,
+        /// kb-editor patch: see `FontIcon::theme_foreground`.
+        theme_foreground: Option<ThemeBrush>,
         element_state: Option<std::rc::Rc<ElementState>>,
     }
     impl FontIcon {
@@ -3289,6 +3291,12 @@ pub mod public {
             T: Into<String>,
         {
             self.glyph = Property::from(value.map(Into::into));
+            self
+        }
+        /// kb-editor patch: draws the glyph in a theme color, which follows the theme and the
+        /// accent; `None` for the color of the text around it, as upstream.
+        pub fn theme_foreground(mut self, value: impl Into<Option<ThemeBrush>>) -> Self {
+            self.theme_foreground = value.into();
             self
         }
     }
@@ -7381,12 +7389,14 @@ pub mod public {
                     let value = std::rc::Rc::unwrap_or_clone(value);
                     let FontIcon {
                         glyph,
+                        theme_foreground,
                         element_state,
                     } = value;
                     ElementParts {
                         kind: MountedKind::FontIcon,
                         props: MountedProps::FontIcon(std::rc::Rc::new(FontIconMountedProps {
                             glyph,
+                            theme_foreground,
                         })),
                         reference: None,
                         element_state,
@@ -8499,6 +8509,7 @@ pub mod public {
                 }
                 (Self::FontIcon(value), MountedProps::FontIcon(mounted)) => {
                     true && value.glyph == mounted.glyph
+                        && value.theme_foreground == mounted.theme_foreground
                 }
                 (Self::BitmapIcon(value), MountedProps::BitmapIcon(mounted)) => {
                     true && value.uri_source == mounted.uri_source
@@ -11318,7 +11329,10 @@ impl MountedPropsExt for MountedProps {
             ]),
             Self::SymbolIcon(_) => ThemeStyle::default(),
             Self::ImageIcon(_) => ThemeStyle::default(),
-            Self::FontIcon(_) => ThemeStyle::default(),
+            // kb-editor patch
+            Self::FontIcon(values) => {
+                ThemeStyle::new([values.theme_foreground, None, None, None])
+            }
             Self::BitmapIcon(_) => ThemeStyle::default(),
             Self::PathIcon(_) => ThemeStyle::default(),
             Self::ListBoxItem(_) => ThemeStyle::default(),
@@ -13254,10 +13268,11 @@ impl PartialEq for ImageIconMountedProps {
 #[derive(Clone, Debug)]
 pub(crate) struct FontIconMountedProps {
     glyph: Property<String>,
+    theme_foreground: Option<ThemeBrush>,
 }
 impl PartialEq for FontIconMountedProps {
     fn eq(&self, other: &Self) -> bool {
-        true && self.glyph == other.glyph
+        true && self.glyph == other.glyph && self.theme_foreground == other.theme_foreground
     }
 }
 #[derive(Clone, Debug)]

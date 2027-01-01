@@ -179,11 +179,44 @@ impl Default for Palette {
 
 thread_local! {
     static CURRENT: Cell<Palette> = Cell::new(Palette::default());
+    static HIGH_CONTRAST: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Makes `palette` the one the view's helper functions draw with. Set at the start of a render.
 pub fn set_current(palette: Palette) {
     CURRENT.with(|current| current.set(palette));
+    HIGH_CONTRAST.with(|on| on.set(read_high_contrast()));
+}
+
+/// Whether a Windows contrast theme is in use (Settings › Accessibility), as of this render.
+pub fn high_contrast() -> bool {
+    HIGH_CONTRAST.with(Cell::get)
+}
+
+fn read_high_contrast() -> bool {
+    /// HIGHCONTRASTW.
+    #[repr(C)]
+    struct HighContrast {
+        size: u32,
+        flags: u32,
+        scheme: *mut u16,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, data: *mut HighContrast, ini: u32)
+        -> i32;
+    }
+    const SPI_GETHIGHCONTRAST: u32 = 0x42;
+    const HCF_HIGHCONTRASTON: u32 = 1;
+    let size = size_of::<HighContrast>() as u32;
+    let mut state = HighContrast {
+        size,
+        flags: 0,
+        scheme: std::ptr::null_mut(),
+    };
+    // SAFETY: `state` is a HIGHCONTRASTW of the size it says, which Windows fills in.
+    let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, &mut state, 0) };
+    read != 0 && state.flags & HCF_HIGHCONTRASTON != 0
 }
 
 pub fn current() -> Palette {

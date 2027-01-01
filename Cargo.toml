@@ -1,6 +1,6 @@
 [package]
 name = "kb-editor"
-version = "0.8.5"
+version = "0.8.6"
 edition = "2024"
 rust-version = "1.95"
 description = "Marimba Markdown: a native Markdown editor for SharePoint Knowledge Base articles"
@@ -45,6 +45,7 @@ members = [".", "launcher", "tools/bindgen", "tools/webview-bindgen"]
 # ribbon's 20 pixels rather than WinUI's 16. A Border can
 # animate its child in with a ContentThemeTransition (`Border::content_transition`), for the
 # selected tab's underline. Each native FontIcon is handed to the app as it is made
-# (`set_font_icon_setup`), which gives it the Fluent icon font beside the exe.
+# (`set_font_icon_setup`), which gives it the Fluent icon font beside the exe, and can be in a
+# theme color (`FontIcon::theme_foreground`), for the accent part of the ribbon's icons.
 [patch.crates-io]
 windows-reactor = { path = "vendor/windows-reactor" }

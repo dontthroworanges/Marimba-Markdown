@@ -4434,6 +4434,8 @@ pub fn expected_feedback(
 pub fn theme_style_info(kind: MountedKind) -> Option<(&'static str, &'static [&'static str])> {
     match kind {
         MountedKind::TextBlock => Some(("TextBlock", &["Foreground"])),
+        // kb-editor patch
+        MountedKind::FontIcon => Some(("FontIcon", &["Foreground"])),
         MountedKind::Border => Some(("Border", &["Background", "BorderBrush"])),
         MountedKind::Grid => Some(("Grid", &["Background"])),
         MountedKind::TextBox => Some(("TextBox", &["Background", "BorderBrush"])),

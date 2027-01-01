@@ -22,9 +22,10 @@ enum Icon {
 }
 
 impl Icon {
-    fn view(self) -> View {
+    /// The icon, for a button that is `enabled` or not: a greyed-out button's is all grey.
+    fn view(self, enabled: bool) -> View {
         match self {
-            Self::Glyph(glyph) => fluent_icon(glyph, 20.0),
+            Self::Glyph(glyph) => ribbon_icon(glyph, enabled),
             Self::Busy => ProgressRing::new()
                 .is_indeterminate(true)
                 .is_active(true)
@@ -535,7 +536,7 @@ impl Editor {
                 StackPanel::new()
                     .orientation(Orientation::Horizontal)
                     .spacing(4.0)
-                    .children((Icon::Glyph(icons::CHANGE_CASE).view(), chevron))
+                    .children((Icon::Glyph(icons::CHANGE_CASE).view(enabled), chevron))
                     .tooltip("Change Case of the selected text"),
             )
             .menu(Menu::new(menu, context.callback(Msg::CaseMenu)));
@@ -564,7 +565,7 @@ impl Editor {
             .width(10.0)
             .height(10.0)
             .slot(ViewboxSlot::Child, glyph(icons::CHEVRON_DOWN));
-        let icon = icon.view();
+        let icon = icon.view(enabled);
         let button = button.style(ButtonStyle::Subtle).is_enabled(enabled);
         let (button, content, width) = match self.ribbon_layout {
             RibbonLayout::SingleLine => (
@@ -662,7 +663,7 @@ impl Editor {
                 let top = tool_button(context, &paste)
                     .width(width)
                     .height(TOP)
-                    .content(paste.icon.view())
+                    .content(paste.icon.view(paste.enabled))
                     .tooltip(paste.tip);
                 let bottom = Button::new()
                     .style(ButtonStyle::Subtle)
@@ -1820,7 +1821,7 @@ fn icon_tool(context: &mut ViewContext<Editor>, tool: Tool, height: f64) -> Item
     let view = tool_button(context, &tool)
         .min_width(36.0)
         .height(height)
-        .content(tool.icon.view())
+        .content(tool.icon.view(tool.enabled))
         .tooltip(tool.tip);
     Item::new(view, 44.0, vec![tool.entry()])
 }
@@ -1834,7 +1835,7 @@ fn inline_tool(context: &mut ViewContext<Editor>, tool: Tool) -> Item {
             StackPanel::new()
                 .orientation(Orientation::Horizontal)
                 .spacing(8.0)
-                .children((tool.icon.view(), TextBlock::new().text(tool.label))),
+                .children((tool.icon.view(tool.enabled), TextBlock::new().text(tool.label))),
         )
         .tooltip(tool.tip);
     Item::new(view, width, vec![tool.entry()])
@@ -1852,7 +1853,7 @@ fn stacked_tool(context: &mut ViewContext<Editor>, tool: Tool) -> Item {
                 .orientation(Orientation::Horizontal)
                 .spacing(8.0)
                 .children((
-                    tool.icon.view(),
+                    tool.icon.view(tool.enabled),
                     TextBlock::new().text(tool.label).font_size(13.0),
                 )),
         )
@@ -1898,7 +1899,7 @@ fn large_tool(context: &mut ViewContext<Editor>, tool: Tool) -> Item {
             StackPanel::new()
                 .spacing(4.0)
                 .horizontal_alignment(HorizontalAlignment::Center)
-                .children((tool.icon.view(), label)),
+                .children((tool.icon.view(tool.enabled), label)),
         )
         .tooltip(tool.tip);
     Item::new(view, width, vec![tool.entry()])
