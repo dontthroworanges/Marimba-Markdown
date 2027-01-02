@@ -788,6 +788,19 @@ impl Editor {
                     .width(420.0)
                     .into(),
             ),
+            DialogKind::ReportIssue => (
+                "Report an issue on GitHub?",
+                "Continue to GitHub",
+                StackPanel::new().spacing(12.0).width(420.0).children((
+                    TextBlock::new()
+                        .text(
+                            "Your browser will open the Marimba Markdown project's issues page on \
+                             GitHub. You need a GitHub account to submit an issue.",
+                        )
+                        .text_wrapping(TextWrapping::Wrap),
+                    dont_show_again(&dialog.fields, context),
+                )),
+            ),
             DialogKind::ApplyDocumentTheme(name) => {
                 let what = match name {
                     Some(name) => format!(
@@ -810,12 +823,7 @@ impl Editor {
                         TextBlock::new()
                             .text(format!("{what}{where_to}"))
                             .text_wrapping(TextWrapping::Wrap),
-                        CheckBox::new()
-                            .is_checked(dialog.fields.first().is_some_and(|f| f == "1"))
-                            .on_is_checked_changed(context.callback(|on: bool| {
-                                Msg::DialogField(0, if on { "1" } else { "" }.into())
-                            }))
-                            .content("Don't show this message again"),
+                        dont_show_again(&dialog.fields, context),
                     )),
                 )
             }
@@ -2405,6 +2413,16 @@ fn imported_text(source: &std::path::Path, notes: &[String]) -> String {
         text += note;
     }
     text
+}
+
+/// A dialog's check box not to show it again: its first field, "1" if so.
+fn dont_show_again(fields: &[String], context: &mut ViewContext<Editor>) -> View {
+    CheckBox::new()
+        .is_checked(fields.first().is_some_and(|field| field == "1"))
+        .on_is_checked_changed(
+            context.callback(|on: bool| Msg::DialogField(0, if on { "1" } else { "" }.into())),
+        )
+        .content("Don't show this message again")
 }
 
 /// The update dialog: what happens, what the release says about itself, and a link to it.

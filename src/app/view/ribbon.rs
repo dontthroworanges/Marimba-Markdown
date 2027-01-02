@@ -1610,7 +1610,8 @@ impl Editor {
     }
 }
 
-/// The Help tab: Settings › About, and Microsoft's guide to knowledge base articles.
+/// The Help tab: Settings › About, Microsoft's guide to knowledge base articles, and the
+/// project's issues.
 fn help_groups() -> Vec<Group> {
     vec![
         Group::new(
@@ -1632,6 +1633,17 @@ fn help_groups() -> Vec<Group> {
                 "Microsoft Resources",
                 "Microsoft Support: create and edit a knowledge base manually (opens in your browser)",
                 Command::OpenUrl(KB_HELP_URL),
+            )
+            .labeled()]),
+        ),
+        Group::new(
+            "Feedback",
+            Shape::Large,
+            tools([Tool::new(
+                Icon::Glyph(icons::FEEDBACK),
+                "Report an Issue",
+                "Report a problem or suggest an improvement on GitHub (opens in your browser)",
+                Command::ReportIssue,
             )
             .labeled()]),
         ),

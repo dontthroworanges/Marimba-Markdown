@@ -83,6 +83,7 @@ ACCENTS = {
     "LINK_OPEN": [1],  # the arrow
     "LINK_COPY": [1, 2],
     "LINK_REMOVE": [3, 4],
+    "FEEDBACK": [3, 5],  # the speech bubble
 }
 
 # Contours cut in two or more first: {icon: (contour, [(first, last), ...])}. The points from

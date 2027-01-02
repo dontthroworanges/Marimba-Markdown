@@ -60,6 +60,7 @@ pub fn layers(glyph: &str) -> Option<(&'static str, &'static str)> {
         icons::LINK_EDIT => ("\u{100064}", "\u{100065}"),
         icons::LINK_OPEN => ("\u{100066}", "\u{100067}"),
         icons::LINK_REMOVE => ("\u{100068}", "\u{100069}"),
+        icons::FEEDBACK => ("\u{10006A}", "\u{10006B}"),
         _ => return None,
     })
 }

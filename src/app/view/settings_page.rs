@@ -895,6 +895,16 @@ impl Editor {
                         context.callback(Msg::CheckUpdatesAtStart),
                     ),
                 ),
+                section("Feedback"),
+                card(
+                    "Report an Issue",
+                    "Report a problem or suggest an improvement on the project's GitHub page. \
+                     You need a GitHub account.",
+                    Button::new()
+                        .on_click(context.message(Msg::Command(Command::ReportIssue)))
+                        .content(TextBlock::new().text("Report an Issue"))
+                        .into(),
+                ),
             ],
         )
     }

@@ -80,6 +80,8 @@ pub struct Settings {
     pub pandoc: Option<String>,
     /// Settings › About: do not check GitHub for a newer version when the app starts.
     pub no_update_check: bool,
+    /// Report an Issue: open GitHub without saying first that it needs an account.
+    pub no_issue_message: bool,
 }
 
 impl Settings {
@@ -122,7 +124,8 @@ impl Settings {
             cursor_space,
             paragraph_size,
             pandoc,
-            no_update_check
+            no_update_check,
+            no_issue_message
         );
         current
     }
@@ -159,6 +162,7 @@ impl Settings {
                 "paragraph_size" => settings.paragraph_size = value.parse().ok(),
                 "pandoc" => settings.pandoc = Some(value.to_string()),
                 "no_update_check" => settings.no_update_check = value == "1",
+                "no_issue_message" => settings.no_issue_message = value == "1",
                 _ => {}
             }
         }
@@ -200,6 +204,7 @@ impl Settings {
             text += &format!("pandoc={path}\n");
         }
         text += &format!("no_update_check={}\n", u8::from(self.no_update_check));
+        text += &format!("no_issue_message={}\n", u8::from(self.no_issue_message));
         text
     }
 }
@@ -303,6 +308,7 @@ mod tests {
             paragraph_size: Some(11.25),
             pandoc: Some(r"C:\My Tools\pandoc=3\pandoc.exe".into()),
             no_update_check: true,
+            no_issue_message: true,
         };
         assert_eq!(Settings::parse(&settings.to_text()), settings);
     }

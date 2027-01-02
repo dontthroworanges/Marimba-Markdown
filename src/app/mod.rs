@@ -536,6 +536,9 @@ pub enum Command {
     OpenParentFolder,
     /// Help › About: Settings › About (the version, what the app is, where it lives).
     About,
+    /// Help › Report an Issue, and Settings › About: the project's issues on GitHub, after
+    /// saying so.
+    ReportIssue,
     /// Open a web page in the default browser.
     OpenUrl(&'static str),
     Undo,
@@ -655,6 +658,8 @@ pub enum DialogKind {
     /// The property template shown has changes that are not saved: save them, or not, then do
     /// this.
     UnsavedPropertyTemplate(property_templates::TemplateAction),
+    /// Report an Issue: the browser opens the project's issues, which need a GitHub account.
+    ReportIssue,
     /// This newer version is downloaded: install it now (which restarts the app), when the app
     /// closes, or later?
     Update(crate::update::Update),
@@ -1138,6 +1143,8 @@ pub fn prepare() {
 
 /// Where the project lives, linked from Settings › About.
 pub const PROJECT_URL: &str = "https://github.com/dontthroworanges/SharePointKBArticleManager";
+/// Where to report a problem with the app.
+pub const ISSUES_URL: &str = "https://github.com/dontthroworanges/Marimba-Markdown/issues";
 /// The categories down the left of Settings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsCategory {
@@ -1188,6 +1195,8 @@ pub struct Options {
     pub document_editor: bool,
     /// Ask, before Document Properties › Theme › Apply, as it saves the document.
     pub ask_document_theme: bool,
+    /// Say, before Report an Issue, that it opens GitHub and needs an account there.
+    pub explain_issues: bool,
     /// Check GitHub for a newer version when the app starts (Settings › About).
     pub check_updates: bool,
     /// Blank page kept below the caret while typing, in percent of the window's height.
@@ -1718,6 +1727,7 @@ impl Component for Editor {
                 heading_styles: saved.heading_styles,
                 document_editor: saved.document_editor,
                 ask_document_theme: !saved.no_document_theme_warning,
+                explain_issues: !saved.no_issue_message,
                 check_updates: !saved.no_update_check,
                 cursor_space: saved
                     .cursor_space
@@ -3081,6 +3091,7 @@ impl Editor {
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
             no_update_check: !self.options.check_updates,
+            no_issue_message: !self.options.explain_issues,
         };
         if *settings != next {
             next.save_changes(&settings);
@@ -3254,6 +3265,7 @@ impl Editor {
                 }
                 self.settings = Some(SettingsCategory::Themes);
             }
+            Command::ReportIssue => self.report_issue(),
             Command::OpenUrl(url) => open_url(url),
             Command::SaveAs => self.save(true, None),
             Command::Export(format) => self.export(format, None),
@@ -3550,9 +3562,23 @@ impl Editor {
             | DialogKind::ApplyDocumentTheme(_)
             | DialogKind::DeletePropertyTemplate(_)
             | DialogKind::UnsavedPropertyTemplate(_)
+            | DialogKind::ReportIssue
             | DialogKind::Update(_) => Vec::new(),
         };
         self.dialog = Some(Dialog { kind, fields });
+    }
+
+    /// Opens the project's issues in the browser, after saying what is needed there, unless the
+    /// user has chosen not to be told again.
+    fn report_issue(&mut self) {
+        if self.options.explain_issues {
+            self.dialog = Some(Dialog {
+                kind: DialogKind::ReportIssue,
+                fields: vec![String::new()],
+            });
+        } else {
+            open_url(ISSUES_URL);
+        }
     }
 
     fn close_dialog(&mut self, result: ContentDialogResult) {
@@ -3592,6 +3618,16 @@ impl Editor {
                         self.options.ask_document_theme = false;
                     }
                     self.set_document_theme(name);
+                }
+            }
+            DialogKind::ReportIssue => {
+                if result == ContentDialogResult::Primary {
+                    if field(0) == "1" {
+                        self.options.explain_issues = false;
+                    }
+                    open_url(ISSUES_URL);
+                } else if self.settings.is_none() {
+                    self.focus_page();
                 }
             }
             // Over Settings: the page is not there to take the focus.

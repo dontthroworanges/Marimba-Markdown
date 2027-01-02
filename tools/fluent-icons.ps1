@@ -18,7 +18,7 @@ $icons = [ordered]@{
   PICTURE='image'; PICTURE_EDIT='image_edit'; PICTURE_FORMAT='image_arrow_forward'; VIDEO='video'; CODE_BLOCK='code_block'; DIVIDER='line_horizontal_1';
   QUOTE='text_quote'; VISUAL='eye'; SOURCE='code'; NAVIGATION='navigation'; FIND='search';
   REPLACE='text_grammar_arrow_right'; PROPERTIES='tag'; ZOOM_IN='zoom_in'; ZOOM_OUT='zoom_out';
-  MORE='more_horizontal'; INFO='info'; HELP='question_circle';
+  MORE='more_horizontal'; INFO='info'; HELP='question_circle'; FEEDBACK='person_feedback';
   SETTINGS='settings'; OPTIONS='options'; NEW_PAGE='document_add'; OPEN='folder_open';
   SAVE='save'; SAVE_AS='save_edit'; RENAME='rename'; PAGE_WIDTH='document_width'; RECENT='history';
   DICTIONARY='book_letter'; FLOWCHART='flowchart'; PROOFING='text_proofing_tools';

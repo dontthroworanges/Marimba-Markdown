@@ -83,6 +83,8 @@ pub const MORE: &str = "\u{E824}";
 pub const INFO: &str = "\u{F4A3}";
 /// Fluent `question_circle`.
 pub const HELP: &str = "\u{F63D}";
+/// Fluent `person_feedback`.
+pub const FEEDBACK: &str = "\u{F5D2}";
 /// Fluent `settings`.
 pub const SETTINGS: &str = "\u{F6A9}";
 /// Fluent `options`.
