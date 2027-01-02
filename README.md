@@ -15,9 +15,7 @@ Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text edito
 - Assignment of heading styles which creates an easy to follow navigation structure.
 - Easy visual mermaid chart creator and exporter.
 - Spell check with custom dictionary, find and replace text, WCAG & PDF/UA accessibility checker.
-- Supports both SharePoint Knowledge Base and Standard Markdown image syntax.
-- Keeps GitHub alerts and footnotes as written, and can change GitHub pictures and equations to the SharePoint Knowledge Base format.
-- Move a heading and everything under it from the Navigation pane.
+- Supports both SharePoint Knowledge Base and Standard Markdown image syntax
 - Import from Microsoft Word (.docx).
 - Export markdown files to WCAG 2.2 and PDF/UA compliant .pdf files.
 - Also exports to .docx, .odt, and .html with custom business styles (fonts and colors).
