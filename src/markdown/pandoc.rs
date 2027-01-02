@@ -12,9 +12,9 @@ use comrak::{Anchorizer, Arena, Node, parse_document};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// The version of the form written here. Pandoc reads it if its own has the same two first
-/// numbers (Pandoc 3 does).
-pub const API_VERSION: [u64; 2] = [1, 23];
+/// The version of the form written here. Pandoc 3 reads it, also those whose own is newer (1.24
+/// since Pandoc 3.15): `crate::pandoc` tries whether the one installed does.
+const API_VERSION: [u64; 2] = [1, 23];
 
 /// What a page can be exported as.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

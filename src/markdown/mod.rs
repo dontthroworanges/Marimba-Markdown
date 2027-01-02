@@ -22,7 +22,7 @@ pub use github::{
 pub use import::from_pandoc;
 pub use model::*;
 pub use pandoc::{
-    API_VERSION as PANDOC_API_VERSION, About, DiagramFile, ExportFormat, PictureFile, Place, about,
+    About, DiagramFile, ExportFormat, PictureFile, Place, about,
     diagrams, is_language_tag, is_video,
     pictures,
     places, to_pandoc,

@@ -6,8 +6,7 @@
 //! `markdown::to_pandoc`) and what it makes of it comes back, both through pipes.
 
 use crate::markdown::{
-    DiagramFile, ExportFormat, PANDOC_API_VERSION, PictureFile, Place, about, pictures, places,
-    to_pandoc,
+    DiagramFile, ExportFormat, PictureFile, Place, about, pictures, places, to_pandoc,
 };
 use crate::themes::Theme;
 use serde_json::Value;
@@ -25,6 +24,8 @@ pub const INSTALL_COMMAND: &str = "winget install --source winget --exact --id J
 
 /// The oldest version export was tested with.
 const OLDEST: [u64; 3] = [3, 1, 11];
+/// The newest version export was tested with. Newer ones are used too, if they pass `check`.
+const NEWEST_TESTED: &str = "3.15";
 const PROGRAM: &str = "pandoc.exe";
 /// The styles of exported documents; see tools/word-reference.ps1.
 const REFERENCE: &[u8] = include_bytes!("../assets/word-reference.docx");
@@ -103,20 +104,47 @@ fn check(path: PathBuf) -> Result<Pandoc, String> {
             "Version {version} is too old: {oldest} or later is needed."
         ));
     }
-    let arguments = ["--from=markdown", "--to=json", "--sandbox"];
-    let output = run(&path, &arguments, &folder, &[], CHECK_TIME)?;
-    let empty: Value = serde_json::from_slice(&output.bytes).unwrap_or_default();
-    let api = &empty["pandoc-api-version"];
-    if PANDOC_API_VERSION
-        .iter()
-        .enumerate()
-        .any(|(index, number)| api[index] != *number)
-    {
+    // Tried, not told by its version or its form's: those change when nothing the app uses does.
+    let page = trial_page();
+    let arguments = ["--from=json", "--to=json", "--sandbox"];
+    let output = run(&path, &arguments, &folder, page.to_string().as_bytes(), CHECK_TIME);
+    if let Err(problem) = output.and_then(|output| same_page(&page, &output.bytes)) {
+        crate::log::log!("Pandoc {version} failed the trial: {problem}");
         return Err(format!(
-            "Version {version} is too new for this version of the app."
+            "Version {version} does not work with this version of the app. Look for an update to \
+             the app, or install Pandoc {NEWEST_TESTED}, which works, from \
+             github.com/jgm/pandoc/releases/tag/{NEWEST_TESTED}."
         ));
     }
     Ok(Pandoc { path, version })
+}
+
+/// A page with every kind of thing an export has in it.
+fn trial_page() -> Value {
+    const PAGE: &str = "---\nowner: IT\n---\n\n# A\n\n**b** *c* ~~d~~ ==e== `f` $g$ [h](https://h/)<br>i\n\n\
+        ![j](https://j/)\n\n> k\n\n- l\n- [x] m\n\n3. n\n\n   o\n\n```\np\n```\n\n$$\nq\n$$\n\n\
+        | r | s | t | u |\n| --- | :-- | :-: | --: |\n| v |  |  |  |\n\n---\n";
+    let file = PictureFile { name: "j.png".into(), size: Some((2, 1)) };
+    let files = HashMap::from([("https://j/".to_string(), file)]);
+    let mut page = to_pandoc(PAGE, ExportFormat::Word, &files, &HashMap::new());
+    // Dividers are not the same in the other formats.
+    let mut other = to_pandoc(PAGE, ExportFormat::Html, &files, &HashMap::new());
+    if let (Some(blocks), Some(others)) =
+        (page["blocks"].as_array_mut(), other["blocks"].as_array_mut())
+    {
+        blocks.append(others);
+    }
+    page
+}
+
+/// Whether Pandoc gave back the page it was given.
+fn same_page(page: &Value, returned: &[u8]) -> Result<(), String> {
+    let returned: Value = serde_json::from_slice(returned).map_err(|error| error.to_string())?;
+    if ["meta", "blocks"].iter().all(|part| returned[part] == page[part]) {
+        Ok(())
+    } else {
+        Err("it did not return the page as it was".into())
+    }
 }
 
 /// The version in the first line of `pandoc --version`, as in "pandoc.exe 3.14".
@@ -815,6 +843,25 @@ mod tests {
         for version in ["2.19.2", "3.0", "3.1", "3.1.10"] {
             assert!(!is_at_least(version, &OLDEST), "{version}");
         }
+    }
+
+    #[test]
+    fn a_pandoc_is_judged_by_what_it_returns_not_its_number() {
+        let page = trial_page();
+        let text = page.to_string();
+        for kind in [
+            "Header", "Para", "Plain", "BlockQuote", "BulletList", "OrderedList", "CodeBlock",
+            "Table", "Div", "HorizontalRule", "Str", "Space", "LineBreak", "Strong", "Emph",
+            "Strikeout", "Span", "Code", "InlineMath", "DisplayMath", "Link", "Image", "MetaString",
+        ] {
+            assert!(text.contains(&format!("\"t\":\"{kind}\"")), "{kind}: {text}");
+        }
+        let mut returned = page.clone();
+        returned["pandoc-api-version"] = serde_json::json!([9, 9, 1]);
+        assert_eq!(same_page(&page, returned.to_string().as_bytes()), Ok(()));
+        returned["blocks"][0]["t"] = "Heading".into();
+        assert!(same_page(&page, returned.to_string().as_bytes()).is_err());
+        assert!(same_page(&page, b"").is_err());
     }
 
     #[test]
