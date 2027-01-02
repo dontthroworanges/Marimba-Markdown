@@ -33,7 +33,7 @@ These planned features have yet to be explored so they may not be feasible to im
 
 Download `MarimbaMarkdown-<version>-win-x64.zip` from the [latest release](https://github.com/dontthroworanges/Marimba-Markdown/releases/latest). Unzip it to a folder of your choice, such as `%LOCALAPPDATA%\Programs`, and run `MarimbaMarkdown.exe` at the top of the `MarimbaMarkdown` folder. No installer is needed.
 
-The app checks for updates when it starts. When a new version is ready, click "Restart and update" to install it, or install it later from Settings › About. You can turn off the automatic check on that page.
+The app checks for updates when it starts. When a new version is ready, click "Restart and update" to install it now, or "Update when I close" to have it installed once you close the app. You can also install it later from Settings › About. You can turn off the automatic check on that page.
 
 ## Uninstall
 

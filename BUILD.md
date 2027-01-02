@@ -28,14 +28,16 @@ GitHub Actions (`.github/workflows/`) builds and tests every push to `main` and 
 
 1. downloads its `MarimbaMarkdown-<version>-win-x64.zip` to `%LOCALAPPDATA%\Marimba Markdown\Updates`;
 2. checks it against the SHA-256 digest GitHub gives for it;
-3. unpacks it and offers to restart.
+3. unpacks it and offers it, with the release's notes drawn from their Markdown (`src/app/view/release_notes.rs`): restart now, update when the app closes, or later.
+
+"Update when I close" writes the version to `install-on-close` in that `Updates` folder, so it is kept after a restart and every window knows it. The last window to close then runs the launcher as below, with `--no-start`, so that the app stays closed. It is tried once: if it fails, the next start offers the update again.
 
 Restarting runs the new launcher with `--apply-update --target <install folder> --wait <app's process id>`. Once the app has quit, the launcher:
 
 1. copies the new `app\` beside the old one;
 2. swaps them, keeping `app.old` to roll back to until the swap is done;
 3. copies the top-level files;
-4. starts the new version.
+4. starts the new version, unless it was given `--no-start`.
 
 If the folder needs administrator rights, it asks for them. Only a copy running from this layout can update itself, so keep the asset's name and layout when changing the workflow.
 

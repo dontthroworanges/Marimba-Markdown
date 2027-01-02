@@ -14,7 +14,8 @@
 //! publishes for it, and unpacked, ready to install. A running app cannot replace its own files,
 //! so `install` starts the launcher from the downloaded release with `--apply-update`, and the
 //! app closes: the launcher waits for it, swaps the install folder's app\ for the new one, and
-//! starts the new version. Only a copy in a release folder can update itself; a build from
+//! starts the new version. `schedule` has the same done once the last window of the app closes,
+//! without starting it again. Only a copy in a release folder can update itself; a build from
 //! target\ cannot.
 
 use std::path::{Path, PathBuf};
@@ -37,6 +38,9 @@ const EXE_NAME: &str = "MarimbaMarkdown.exe";
 /// Written in a download's folder once it is unpacked and checked, so a download that stopped
 /// part way is never installed.
 const COMPLETE: &str = "complete";
+/// The file beside the downloads that has the version to install when the app closes. A file, as
+/// each window is a process of its own, and so that it is still known after a restart.
+const ON_CLOSE: &str = "install-on-close";
 
 /// The largest release downloaded, and the most its download may take.
 const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -403,12 +407,76 @@ fn download_and_unpack(
 /// Starts the downloaded release's launcher, to install it into this copy's release folder. The
 /// app then closes at once: the launcher waits for it, replaces app\, and starts the new version.
 pub fn install(update: &Update) -> Result<(), String> {
-    let target = install_folder().ok_or(
-        "This copy is not running from a release folder, so it cannot update itself. Get the \
-         new version from GitHub.",
-    )?;
-    let launcher = update.package.join(EXE_NAME);
-    if !launcher.is_file() || !update.package.join(APP_FOLDER).join(EXE_NAME).is_file() {
+    start_launcher(&update.package, true)?;
+    // Or closing would start it again.
+    unschedule()
+}
+
+/// Has the update installed when the last window of the app closes.
+pub fn schedule(update: &Update) -> Result<(), String> {
+    if install_folder().is_none() {
+        return Err(NOT_INSTALLED.into());
+    }
+    downloads()
+        .ok_or("There is no folder to remember that in.".to_string())
+        .and_then(|folder| write_scheduled(&folder, update.version))
+}
+
+fn write_scheduled(folder: &Path, version: Version) -> Result<(), String> {
+    std::fs::write(folder.join(ON_CLOSE), version.to_string())
+        .map_err(|error| format!("The update could not be set to install on close: {error}"))
+}
+
+/// Takes back `schedule`.
+pub fn unschedule() -> Result<(), String> {
+    match downloads().map(|folder| std::fs::remove_file(folder.join(ON_CLOSE))) {
+        Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => Err(format!(
+            "The update is still set to install when the app closes: {error}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The version to install when the app closes, if it is newer than this one.
+pub fn scheduled() -> Option<Version> {
+    read_scheduled(&downloads()?)
+}
+
+fn read_scheduled(folder: &Path) -> Option<Version> {
+    let text = std::fs::read_to_string(folder.join(ON_CLOSE)).ok()?;
+    Version::parse(&text).filter(|&version| version > Version::current())
+}
+
+pub fn is_scheduled(version: Version) -> bool {
+    scheduled() == Some(version)
+}
+
+/// As a window closes for good: if it is the last one, starts installing the update that is set
+/// to be, if any. The app is not started again. If that fails, the update is offered at the next
+/// start, rather than tried at each close.
+pub fn install_on_close() {
+    let Some(version) = scheduled() else { return };
+    if other_windows() > 0 {
+        return;
+    }
+    let package = downloads().and_then(|folder| unpacked(&folder.join(version.to_string())));
+    let started = unschedule().and_then(|()| {
+        start_launcher(&package.ok_or("The downloaded update is missing.")?, false)
+    });
+    if let Err(error) = started {
+        crate::log::log!("could not install {version} on close: {error}");
+    }
+}
+
+const NOT_INSTALLED: &str = "This copy is not running from a release folder, so it cannot update \
+     itself. Get the new version from GitHub.";
+
+/// Starts the launcher in `package`, which waits for this process to end, and starts the app
+/// again after the update if `restart`.
+fn start_launcher(package: &Path, restart: bool) -> Result<(), String> {
+    let target = install_folder().ok_or(NOT_INSTALLED)?;
+    let launcher = package.join(EXE_NAME);
+    if !launcher.is_file() || !package.join(APP_FOLDER).join(EXE_NAME).is_file() {
         return Err("The downloaded update is missing. Check for updates again.".into());
     }
     std::process::Command::new(&launcher)
@@ -417,7 +485,8 @@ pub fn install(update: &Update) -> Result<(), String> {
         .arg(&target)
         .arg("--wait")
         .arg(std::process::id().to_string())
-        .current_dir(&update.package)
+        .args((!restart).then_some("--no-start"))
+        .current_dir(package)
         .spawn()
         .map(drop)
         .map_err(|error| format!("The update could not be started: {error}"))
@@ -449,6 +518,13 @@ pub fn clean_up() {
             let mut busy = false;
             for entry in entries.flatten() {
                 let name = entry.file_name();
+                if name == ON_CLOSE {
+                    // Its update was installed some other way.
+                    if read_scheduled(&downloads).is_none() {
+                        _ = std::fs::remove_file(entry.path());
+                    }
+                    continue;
+                }
                 // A download of a newer version is kept: it is not installed yet.
                 if Version::parse(&name.to_string_lossy()).is_some_and(|version| version > current)
                 {
@@ -737,6 +813,21 @@ mod tests {
         std::fs::create_dir_all(empty.join("one")).unwrap();
         assert_eq!(release_root(&empty), None);
         _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_a_newer_version_is_installed_on_close() {
+        let folder = std::env::temp_dir().join(format!("kb-on-close-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(read_scheduled(&folder), None);
+        let newer = Version(Version::current().0 + 1, 0, 0);
+        write_scheduled(&folder, newer).unwrap();
+        assert_eq!(read_scheduled(&folder), Some(newer));
+        write_scheduled(&folder, Version::current()).unwrap();
+        assert_eq!(read_scheduled(&folder), None);
+        std::fs::write(folder.join(ON_CLOSE), "").unwrap();
+        assert_eq!(read_scheduled(&folder), None);
+        _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

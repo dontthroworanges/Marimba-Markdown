@@ -655,7 +655,8 @@ pub enum DialogKind {
     /// The property template shown has changes that are not saved: save them, or not, then do
     /// this.
     UnsavedPropertyTemplate(property_templates::TemplateAction),
-    /// This newer version is downloaded: install it now (which restarts the app), or later?
+    /// This newer version is downloaded: install it now (which restarts the app), when the app
+    /// closes, or later?
     Update(crate::update::Update),
 }
 
@@ -1633,6 +1634,7 @@ impl Component for Editor {
         windows_reactor::set_window_close_guard(move |args| {
             if !guard.dirty.get() || guard.allow.get() {
                 guard.remember_window();
+                crate::update::install_on_close();
                 return false;
             }
             let Ok(args) = windows_core::Interface::cast::<crate::winui::IWindowEventArgs>(args)
@@ -3601,14 +3603,17 @@ impl Editor {
             DialogKind::PandocMissing(_) if result == ContentDialogResult::Secondary => {
                 self.settings = Some(SettingsCategory::Options);
             }
-            DialogKind::Update(update) => {
-                if result == ContentDialogResult::Primary {
-                    self.install_update(update);
-                } else {
+            DialogKind::Update(update) => match result {
+                ContentDialogResult::Primary => self.install_update(update),
+                ContentDialogResult::Secondary => {
+                    self.toggle_update_on_close(&update);
+                    self.focus_page();
+                }
+                _ => {
                     self.update_later(&update);
                     self.focus_page();
                 }
-            }
+            },
             DialogKind::Exported(path) if result == ContentDialogResult::Secondary => {
                 if !show_in_folder(&path) {
                     self.report(format!(

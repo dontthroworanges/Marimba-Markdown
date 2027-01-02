@@ -903,7 +903,17 @@ impl Editor {
     /// the button that checks, or installs what was downloaded.
     fn update_card(&self, context: &mut ViewContext<Self>) -> View {
         use super::updates::UpdateState;
+        let scheduled = crate::update::scheduled();
         let description = match &self.update {
+            UpdateState::Ready(update) if scheduled == Some(update.version) => format!(
+                "Version {} is downloaded, and will be installed when you close the app. You \
+                 have {APP_VERSION}.",
+                update.version
+            ),
+            UpdateState::Idle if let Some(version) = scheduled => format!(
+                "Version {version} will be installed when you close the app. You have \
+                 {APP_VERSION}."
+            ),
             UpdateState::Idle => format!("You have version {APP_VERSION}."),
             UpdateState::Checking => "Checking GitHub for a newer version…".to_string(),
             UpdateState::Downloading(percent) => {
@@ -921,7 +931,7 @@ impl Editor {
             UpdateState::Checking | UpdateState::Downloading(_)
         );
         let label = if matches!(self.update, UpdateState::Ready(_)) {
-            "Install and restart"
+            "Install update\u{2026}"
         } else {
             "Check for updates"
         };

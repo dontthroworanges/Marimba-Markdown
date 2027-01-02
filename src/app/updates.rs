@@ -2,7 +2,8 @@
 //! SharePoint Term Store Manager does: at startup, unless Settings › About says not to, and from
 //! Settings › About › Check for updates. A newer version is downloaded in the background, then
 //! offered; installing it closes the app (after asking about unsaved changes, as closing does),
-//! and the launcher replaces the app's files and opens the new version.
+//! and the launcher replaces the app's files and opens the new version. Or it is installed once
+//! the user closes the app, which then stays closed (see `update::install_on_close`).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -100,7 +101,9 @@ impl Editor {
             Ok(Found::UpToDate) => self.update = UpdateState::UpToDate,
             Ok(Found::Ready(update)) => {
                 self.update = UpdateState::Ready(update.clone());
-                if self.dialog.is_none() {
+                if !asked && update::is_scheduled(update.version) {
+                    // Chosen before, and not closed since in a way that installed it.
+                } else if self.dialog.is_none() {
                     self.offer_update(update);
                 } else {
                     self.update_later(&update);
@@ -123,7 +126,19 @@ impl Editor {
         });
     }
 
-    /// The update dialog's Later.
+    /// The update dialog's Update when I close, or, once that is chosen, Don't update on close.
+    pub(super) fn toggle_update_on_close(&mut self, update: &Update) {
+        let result = if update::is_scheduled(update.version) {
+            update::unschedule()
+        } else {
+            update::schedule(update)
+        };
+        if let Err(error) = result {
+            self.report(error);
+        }
+    }
+
+    /// The update dialog's Later, which leaves what was chosen before as it is.
     pub(super) fn update_later(&mut self, update: &Update) {
         self.status = format!(
             "Version {} is ready to install. Go to Settings › About to update.",

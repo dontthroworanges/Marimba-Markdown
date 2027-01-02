@@ -6,6 +6,7 @@ use crate::accessibility::{self, Severity};
 mod icon_layers;
 pub(super) mod icons;
 mod properties_page;
+mod release_notes;
 mod ribbon;
 mod settings_page;
 mod syntax;
@@ -839,6 +840,13 @@ impl Editor {
             DialogKind::Discard(_) | DialogKind::UnsavedPropertyTemplate(_)
         ) {
             view = view.secondary_button_text("Don't save");
+        }
+        if let DialogKind::Update(update) = &dialog.kind {
+            view = view.secondary_button_text(if crate::update::is_scheduled(update.version) {
+                "Don't update on close"
+            } else {
+                "Update when I close"
+            });
         }
         if matches!(dialog.kind, DialogKind::PandocMissing(_)) {
             view = view.secondary_button_text("Open Settings");
@@ -2403,23 +2411,25 @@ fn imported_text(source: &std::path::Path, notes: &[String]) -> String {
 fn update_dialog_content(update: &crate::update::Update) -> View {
     let what = TextBlock::new()
         .text(format!(
-            "Version {} has been downloaded (you have {APP_VERSION}). The app closes, updates \
-             itself and opens again. If this window has unsaved changes, you are asked about \
-             them first.",
-            update.version
+            "Version {} has been downloaded (you have {APP_VERSION}). {}",
+            update.version,
+            if crate::update::is_scheduled(update.version) {
+                "It will be installed when you close the app. You can also restart now: if this \
+                 window has unsaved changes, you are asked about them first."
+            } else {
+                "Restart now to update, or keep working and the app can update itself when you \
+                 close it. If this window has unsaved changes, you are asked about them first."
+            }
         ))
         .text_wrapping(TextWrapping::Wrap);
     let notes = match &update.notes {
         Some(notes) => ScrollViewer::new()
             .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
-            .max_height(220.0)
-            .content(
-                TextBlock::new()
-                    .text(notes.trim())
-                    .font_size(12.0)
-                    .foreground(MUTED)
-                    .text_wrapping(TextWrapping::Wrap),
-            ),
+            .max_height(280.0)
+            // Room for the scroll bar, which would be over the text.
+            .content(Border::new().padding(Thickness::new(0.0, 0.0, 16.0, 0.0)).content(
+                release_notes::view(notes),
+            )),
         None => View::empty(),
     };
     let link = match HyperlinkButton::new().navigate_uri(update.page.as_str()) {
