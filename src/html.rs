@@ -50,6 +50,19 @@ pub fn document(body: &str, about: &About, places: &[Place], name: &str, theme: 
     )
 }
 
+/// The document with a button that shows it in dark colors: for one to read, not to print. It
+/// needs no scripts: it is a check box, and the styles look whether it is on. The page opens light,
+/// as its theme was made.
+pub fn with_dark_mode(document: &str) -> String {
+    // Only the document's own tag: `<` is escaped in text.
+    document.replacen(
+        "<body>\n",
+        "<body>\n<input type=\"checkbox\" role=\"switch\" class=\"dark-mode\" \
+         aria-label=\"Dark mode\" title=\"Dark mode\">\n",
+        1,
+    )
+}
+
 /// The list of headings beside the page, which needs no scripts: links, and check boxes that hide
 /// what is under a heading. `title` is a heading that the page itself does not have. Nothing, if
 /// there is too little to list.
@@ -190,6 +203,22 @@ mod tests {
         let untitled = document("<p>x</p>\n", &About::default(), &[], "file", &sharepoint());
         assert!(untitled.contains("<title>file</title>") && !untitled.contains("<h1>"));
         assert!(untitled.contains("--body-size: 0.875rem;"));
+    }
+
+    #[test]
+    fn dark_mode_is_a_check_box_that_can_be_ticked() {
+        let places = [place(1, "a", "a"), place(2, "b", "b"), place(2, "c", "c")];
+        let body = "<ul><li><label><input type=\"checkbox\" />x</label></li></ul>\n";
+        let html = document(body, &About::default(), &places, "file", &sharepoint());
+        assert!(!html.contains("role=\"switch\""));
+        let html = with_dark_mode(&html);
+        let (_, page) = html.split_once("</head>").unwrap();
+        // Right in the body, where the styles look for it, and not disabled as the page's are.
+        assert!(page.starts_with("\n<body>\n<input type=\"checkbox\" role=\"switch\" class=\"dark-mode\""));
+        assert_eq!(page.matches("role=\"switch\"").count(), 1);
+        assert_eq!(page.matches(" disabled").count(), 1);
+        assert!(STYLES.contains(":root:has(> body > .dark-mode:checked)"));
+        assert!(!html.contains("<script"));
     }
 
     #[test]

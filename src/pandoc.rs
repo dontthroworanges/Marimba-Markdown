@@ -271,7 +271,7 @@ pub fn export(
             let (body, notes) = convert_html(pandoc, format, markdown, diagrams, download)?;
             let contents = places(markdown);
             let document = html_document(&body, markdown, &contents, theme, target);
-            (document.into_bytes(), notes)
+            (crate::html::with_dark_mode(&document).into_bytes(), notes)
         }
         ExportFormat::Pdf => return Err("A PDF is printed, not converted.".into()),
     };
@@ -1015,6 +1015,7 @@ mod tests {
                 }
                 let html =
                     crate::html::document(&html.0, &about(&markdown), &contents, "page", &Theme::sharepoint());
+                let html = crate::html::with_dark_mode(&html);
                 std::fs::write(target.with_extension("html"), html).unwrap();
             }
         }

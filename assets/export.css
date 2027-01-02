@@ -20,14 +20,45 @@
   --card: #f6f8fa;
   --card-border: #d8dee4;
   --code-bg: #f3f2f1;
+  --canvas: #f3f2f1;
+  --page: #fff;
+  --border: #e1e1e1;
+  --highlight: #fff176;
+  --target: #eff6fc;
+  color-scheme: light;
+}
+/* Dark mode: the editor's dark page, on a darker canvas, while the button for it is on. The theme's
+   fonts, sizes and weights stay, but its colors, chosen for white paper, give way to ones made to
+   be read here. What is printed is always light. */
+@media screen {
+  :root:has(> body > .dark-mode:checked) {
+    --h1-color: var(--text); --h2-color: var(--text); --h3-color: var(--text);
+    --h4-color: var(--text); --h5-color: var(--text); --h6-color: var(--text);
+    --p-color: var(--text);
+    --text: #f3f2f1;
+    --muted: #c8c6c4;
+    --link: #479ef5;
+    --rule: #605e5c;
+    --heading-rule: #403e3d;
+    --card: #333231;
+    --card-border: #4a4846;
+    --code-bg: #3a3938;
+    --canvas: #1f1f1f;
+    --page: #2b2b2b;
+    --border: #3d3d3d;
+    --highlight: #6b5e00;
+    --target: #264f78;
+    color-scheme: dark;
+  }
+  /* Diagrams are drawn in light colors, and clear around them. */
+  :root:has(> body > .dark-mode:checked) img.diagram { background: #fff; border-radius: 4px; }
 }
 html { font-size: 16px; }
 body {
   margin: 0;
   padding: 24px;
-  background: #f3f2f1;
+  background: var(--canvas);
   color: var(--text);
-  color-scheme: light;
   font-family: "Segoe UI", "Segoe UI Web (West European)", system-ui, sans-serif;
 }
 main {
@@ -35,8 +66,8 @@ main {
   max-width: 900px;
   margin: 0 auto;
   padding: 3rem 4rem;
-  background: #fff;
-  border: 1px solid #e1e1e1;
+  background: var(--page);
+  border: 1px solid var(--border);
   border-radius: 4px;
   font-family: var(--p-font);
   font-size: var(--p-size);
@@ -58,7 +89,7 @@ h5 { font-family: var(--h5-font); color: var(--h5-color); font-weight: var(--h5-
 h6 { font-family: var(--h6-font); color: var(--h6-color); font-weight: var(--h6-weight); font-size: var(--h6-size); }
 
 a { color: var(--link); text-decoration: underline; }
-mark { background: #fff176; color: inherit; padding: 0 1px; }
+mark { background: var(--highlight); color: inherit; padding: 0 1px; }
 del { text-decoration-thickness: 1px; }
 
 code, pre { font-family: "Cascadia Mono", Consolas, monospace; }
@@ -109,12 +140,52 @@ img.diagram { max-height: none; display: block; margin: 0 auto; }
 /* A wide equation scrolls sideways. */
 p:has(> math[display="block"]) { padding: 4px 0; overflow: auto hidden; }
 
+/* Dark mode's button, in the window's corner: a check box that looks like a moon, or a sun while
+   it is on, as the page runs no scripts. (Microsoft's Fluent icons.) */
+.dark-mode {
+  appearance: none;
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: 0;
+  background: var(--page);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--text);
+  cursor: pointer;
+  --icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M15.5 13.5A6.98 6.98 0 0 1 4 14.39c2.83-1.09 4.56-2.42 5.6-4.4 1.04-2 1.33-4.16.75-6.9q1.36.17 2.58.87a7 7 0 0 1 2.55 9.54M5.45 16.92A7.98 7.98 0 1 0 9.88 2.04a.6.6 0 0 0-.61.73c.69 2.82.43 4.88-.55 6.76-.94 1.78-2.55 3.03-5.55 4.1a.6.6 0 0 0-.3.9 8 8 0 0 0 2.59 2.39"/></svg>');
+}
+.dark-mode:checked {
+  --icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M10 2c.28 0 .5.22.5.5v1a.5.5 0 0 1-1 0v-1c0-.28.22-.5.5-.5m0 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8m0-1a3 3 0 1 1 0-6 3 3 0 0 1 0 6m7.5-2.5a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1zM10 16c.28 0 .5.22.5.5v1a.5.5 0 0 1-1 0v-1c0-.28.22-.5.5-.5m-6.5-5.5a.5.5 0 0 0 0-1H2.46a.5.5 0 0 0 0 1zm.65-6.35c.2-.2.5-.2.7 0l1 1a.5.5 0 1 1-.7.7l-1-1a.5.5 0 0 1 0-.7m.7 11.7a.5.5 0 0 1-.7-.7l1-1a.5.5 0 0 1 .7.7zm11-11.7a.5.5 0 0 0-.7 0l-1 1a.5.5 0 0 0 .7.7l1-1a.5.5 0 0 0 0-.7m-.7 11.7a.5.5 0 0 0 .7-.7l-1-1a.5.5 0 0 0-.7.7z"/></svg>');
+}
+.dark-mode:hover { background: var(--code-bg); }
+.dark-mode:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.dark-mode::before {
+  content: "";
+  width: 1.25rem;
+  height: 1.25rem;
+  background: currentColor;
+  forced-color-adjust: none;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+/* Nothing to press in a browser too old for it to work. */
+@supports not selector(:has(*)) {
+  .dark-mode { display: none; }
+}
+
 /* The contents: above the page, or beside it where there is room. */
 html { scroll-behavior: smooth; }
 :is(h1, h2, h3, h4, h5, h6):target {
   scroll-margin-top: 1.5rem;
-  background: #eff6fc;
-  box-shadow: 0 0 0 4px #eff6fc;
+  background: var(--target);
+  box-shadow: 0 0 0 4px var(--target);
 }
 .contents {
   box-sizing: border-box;
@@ -123,8 +194,8 @@ html { scroll-behavior: smooth; }
   font-size: 0.8125rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
-  background: #fff;
-  border: 1px solid #e1e1e1;
+  background: var(--page);
+  border: 1px solid var(--border);
   border-radius: 4px;
   /* Cuts the scroll bar, which is the list's inside it, to the round corners. */
   overflow: hidden;
@@ -189,11 +260,13 @@ html { scroll-behavior: smooth; }
 }
 @media (max-width: 640px) {
   body { padding: 0; }
+  /* Above the page, whose text would be under it. */
+  .dark-mode { position: static; margin: 0.5rem 0.5rem 0.5rem auto; }
   .contents { margin: 0; border-width: 0 0 1px; border-radius: 0; }
   main { padding: 1.5rem 1rem; border: none; border-radius: 0; }
 }
 @media print {
-  .contents { display: none; }
+  .contents, .dark-mode { display: none; }
   :is(h1, h2, h3, h4, h5, h6):target { background: none; box-shadow: none; }
   body { padding: 0; background: none; }
   main { max-width: none; padding: 0; border: none; }
