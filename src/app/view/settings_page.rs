@@ -12,11 +12,16 @@ use crate::themes::{self, Theme};
 const PANE_LENGTH: f64 = 280.0;
 /// The room for the line below the document's category, besides the gap between items.
 const DIVIDER_ROOM: f64 = 9.0;
-/// WinUI's categories pane: where the icons start, the gap between two items, and where the first
-/// one ends.
+/// WinUI's categories pane: where the icons start, an item's height, the gap between two items,
+/// and where the first one ends.
 const ICON_INSET: f64 = 18.0;
+const ITEM_HEIGHT: f64 = 36.0;
 const ITEM_GAP: f64 = 4.0;
 const FIRST_ITEM_END: f64 = 42.0;
+/// The title bar above Settings.
+const TITLE_BAR_HEIGHT: f64 = 48.0;
+/// How far in from its usual place a link to a section starts, to line up with the names.
+const LINK_INDENT: f64 = 32.0;
 /// The room either side of a category's page.
 const PAGE_MARGIN: f64 = 40.0;
 /// The widest a category's page grows; past this it is centered in the space beside the
@@ -31,7 +36,7 @@ impl Editor {
         category: SettingsCategory,
         context: &mut ViewContext<Self>,
     ) -> View {
-        let items = SETTINGS_CATEGORIES.iter().map(|&(tag, name, item)| {
+        let items = SETTINGS_CATEGORIES.iter().flat_map(|&(tag, name, item)| {
             let icon = match item {
                 SettingsCategory::Options => icons::OPTIONS,
                 SettingsCategory::Properties => icons::PROPERTIES,
@@ -46,17 +51,41 @@ impl Editor {
             } else {
                 0.0
             };
-            (
+            let category_item = (
                 tag,
                 NavigationViewItem::new()
                     .margin(Thickness::new(0.0, above, 0.0, 0.0))
                     .tag(tag)
                     .is_selected(item == category)
+                    .automation_name(name)
                     .slots([
                         SlotView::new(NavigationViewItemSlot::Icon, fluent_icon(icon, 20.0)),
                         SlotView::new(NavigationViewItemSlot::Content, TextBlock::new().text(name)),
                     ]),
-            )
+            );
+            // Under the document's category while it shows: links to its sections.
+            let links: &[_] = if item == category && item == SettingsCategory::Properties {
+                &PROPERTY_SECTIONS
+            } else {
+                &[]
+            };
+            std::iter::once(category_item).chain(links.iter().map(|&(tag, name)| {
+                (
+                    tag,
+                    NavigationViewItem::new()
+                        .tag(tag)
+                        .is_selected(false)
+                        // Document Properties stays the one selected (see `settings_nav`).
+                        .selects_on_invoked(false)
+                        .automation_name(name)
+                        .slots([SlotView::new(
+                            NavigationViewItemSlot::Content,
+                            TextBlock::new()
+                                .text(name)
+                                .margin(Thickness::new(LINK_INDENT, 0.0, 0.0, 0.0)),
+                        )]),
+                )
+            }))
         });
         let page = match category {
             SettingsCategory::Options => self.options_page(context),
@@ -79,22 +108,69 @@ impl Editor {
                 SlotView::collection(NavigationViewSlot::MenuItems, items),
                 SlotView::new(NavigationViewSlot::Content, page),
             ]);
+        // The links. Settings already watched are left alone.
+        let (grid, hook) = (self.settings_grid.clone(), Rc::clone(&self.settings_hook));
+        let sender = context.sender();
+        context.use_effect("settings-links", std::time::Instant::now(), move || {
+            _ = grid.request_native_object(move |result| {
+                let Ok(object) = result else { return };
+                let mut hook = hook.borrow_mut();
+                if hook.as_ref().is_some_and(|hook| hook.is_for(&object)) {
+                    return;
+                }
+                match settings_nav::Hook::new(object, sender.clone()) {
+                    Ok(watched) => *hook = Some(watched),
+                    Err(error) => {
+                        crate::log::log!("the links to sections are unavailable: {error:?}");
+                    }
+                }
+            });
+            None
+        });
         // Reactor has no NavigationViewItemSeparator, so the line is drawn over the pane, in
         // the middle of the room left for it: from where the icons start, and as far from the
-        // pane's other side.
-        let divider = Border::new()
-            .background(DIVIDER)
-            .width(PANE_LENGTH - 2.0 * ICON_INSET)
-            .height(1.0)
-            .margin(Thickness::new(
-                ICON_INSET,
-                FIRST_ITEM_END + (ITEM_GAP + DIVIDER_ROOM) / 2.0,
-                0.0,
-                0.0,
-            ))
-            .horizontal_alignment(HorizontalAlignment::Left)
-            .vertical_alignment(VerticalAlignment::Top);
-        Grid::new().children((categories, divider))
+        // pane's other side. It cannot scroll with the categories, so a window too short for
+        // them all goes without.
+        let links = if category == SettingsCategory::Properties {
+            PROPERTY_SECTIONS.len()
+        } else {
+            0
+        };
+        let item = ITEM_HEIGHT + ITEM_GAP;
+        let above = FIRST_ITEM_END + links as f64 * item;
+        let below = DIVIDER_ROOM + (SETTINGS_CATEGORIES.len() - 1) as f64 * item + ITEM_GAP;
+        let divider: View = if self.window_height >= TITLE_BAR_HEIGHT + above + below {
+            Border::new()
+                .background(DIVIDER)
+                .width(PANE_LENGTH - 2.0 * ICON_INSET)
+                .height(1.0)
+                .margin(Thickness::new(
+                    ICON_INSET,
+                    above + (ITEM_GAP + DIVIDER_ROOM) / 2.0,
+                    0.0,
+                    0.0,
+                ))
+                .horizontal_alignment(HorizontalAlignment::Left)
+                .vertical_alignment(VerticalAlignment::Top)
+                .into()
+        } else {
+            View::empty()
+        };
+        // WinUI rounds the corner of the page where it meets the title bar and the categories.
+        let grid = self.settings_grid.clone();
+        context.use_effect("settings-corner", (), move || {
+            _ = grid.request_native_object(|result| {
+                if let Ok(settings) = result
+                    && let Err(error) = settings_nav::square_corner(&settings)
+                {
+                    crate::log::log!("the page's corner stays round: {error:?}");
+                }
+            });
+            None
+        });
+        Grid::new()
+            .element_ref(&self.settings_grid)
+            .children((categories, divider))
     }
 
     fn options_page(&self, context: &mut ViewContext<Self>) -> View {
@@ -124,47 +200,7 @@ impl Editor {
                             "Set as default…"
                         })),
                 ),
-                card(
-                    "Unsaved badge",
-                    "Shows a yellow badge after the file name while there are changes to save, \
-                     in place of \"(Unsaved)\".",
-                    toggle(self.options.unsaved_badge, context.callback(Msg::UnsavedBadge)),
-                ),
-                section("Pictures"),
-                card(
-                    "Picture format",
-                    "How pictures and videos you insert or import are written. The SharePoint KB \
-                     format (:::image) is for Knowledge Base pages. Standard Markdown, \
-                     ![alt text](address), is for SharePoint's Markdown viewer and most other \
-                     apps. Pictures already in a document stay as they are.",
-                    ComboBox::new()
-                        .items_source(PICTURE_FORMATS.map(|(name, _)| name))
-                        .selected_index(
-                            PICTURE_FORMATS
-                                .iter()
-                                .position(|&(_, format)| format == self.options.picture_format),
-                        )
-                        .on_selection_changed(context.callback(Msg::DefaultPictureFormat))
-                        .automation_name("Picture format")
-                        .width(220.0)
-                        .horizontal_alignment(HorizontalAlignment::Right)
-                        .into(),
-                ),
-                section("Themes"),
-                self.default_theme_card(context),
-                card(
-                    "Ask before applying a document theme",
-                    "Applying a theme in Document Properties saves the document. Shows a \
-                     message saying so first.",
-                    toggle(
-                        self.options.ask_document_theme,
-                        context.callback(Msg::AskDocumentTheme),
-                    ),
-                ),
-                section("Export"),
-                self.pandoc_card(context),
-                self.get_pandoc_card(context),
-                section("Document Editor"),
+                section("Document Editor Pane"),
                 card(
                     "Always show the Document Editor",
                     "Opens the Document Editor pane (Navigation, Find, Replace and Spelling) \
@@ -190,6 +226,40 @@ impl Editor {
                         .horizontal_alignment(HorizontalAlignment::Right)
                         .into(),
                 ),
+                section("Themes"),
+                self.default_theme_card(context),
+                card(
+                    "Ask before applying a document theme",
+                    "Applying a theme in Document Properties saves the document. Shows a \
+                     message saying so first.",
+                    toggle(
+                        self.options.ask_document_theme,
+                        context.callback(Msg::AskDocumentTheme),
+                    ),
+                ),
+                section("Pictures"),
+                card(
+                    "Picture format",
+                    "How pictures and videos you insert or import are written. The SharePoint KB \
+                     format (:::image) is for Knowledge Base pages. Standard Markdown, \
+                     ![alt text](address), is for SharePoint's Markdown viewer and most other \
+                     apps. Pictures already in a document stay as they are.",
+                    ComboBox::new()
+                        .items_source(PICTURE_FORMATS.map(|(name, _)| name))
+                        .selected_index(
+                            PICTURE_FORMATS
+                                .iter()
+                                .position(|&(_, format)| format == self.options.picture_format),
+                        )
+                        .on_selection_changed(context.callback(Msg::DefaultPictureFormat))
+                        .automation_name("Picture format")
+                        .width(220.0)
+                        .horizontal_alignment(HorizontalAlignment::Right)
+                        .into(),
+                ),
+                section("Export"),
+                self.pandoc_card(context),
+                self.get_pandoc_card(context),
             ],
         )
     }
@@ -257,7 +327,7 @@ impl Editor {
 }
 
 impl Editor {
-    /// Settings › Appearance: light or dark, and the accent color, for the app's own window.
+    /// Settings › App Appearance: light or dark, and the accent color, for the app's own window.
     fn appearance_page(&self, context: &mut ViewContext<Self>) -> View {
         let theme_index = theme::THEMES
             .iter()
@@ -291,7 +361,7 @@ impl Editor {
         if let Some(chosen) = self.accent_choice {
             rows.push(accent_colors(chosen, context));
         }
-        category_page(self.window_width, "Appearance", rows)
+        category_page(self.window_width, "App Appearance", rows)
     }
 }
 
@@ -642,7 +712,7 @@ impl Editor {
             TextBlock::new()
                 .text(
                     "Keep the document properties that many documents share as a template, \
-                     then apply it from Document Properties › Properties Template. Applying a \
+                     then apply it from Document Properties › Custom properties. Applying a \
                      template adds its properties to the document and gives those the document \
                      already has the template's values. A property left empty in the template \
                      is only added, so it never clears a value. The document's other properties \
@@ -932,12 +1002,17 @@ pub(super) fn category_page(window_width: f64, title: &str, children: Vec<View>)
     ScrollViewer::new()
         .vertical_scroll_bar_visibility(ScrollBarVisibility::Auto)
         .content(
-            StackPanel::new()
-                .spacing(4.0)
-                .margin(Thickness::new(page_left(window_width), 32.0, PAGE_MARGIN, 32.0))
-                .width(width)
-                .horizontal_alignment(HorizontalAlignment::Left)
-                .keyed_children(rows),
+            // Padding, not a margin on the rows: WinUI can go on cutting off as much as the margin
+            // at the top once the page is scrolled.
+            Border::new()
+                .padding(Thickness::new(page_left(window_width), 32.0, PAGE_MARGIN, 32.0))
+                .content(
+                    StackPanel::new()
+                        .spacing(4.0)
+                        .width(width)
+                        .horizontal_alignment(HorizontalAlignment::Left)
+                        .keyed_children(rows),
+                ),
         )
 }
 

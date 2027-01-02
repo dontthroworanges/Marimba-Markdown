@@ -5018,6 +5018,50 @@ impl windows_core::RuntimeType for IFrameworkElement {
         windows_core::imp::ConstBuffer::for_interface::<Self>();
 }
 impl IFrameworkElement {
+    pub fn Resources(&self) -> windows_core::Result<ResourceDictionary> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Resources)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+    pub fn SetResources<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<ResourceDictionary>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetResources)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Tag(&self) -> windows_core::Result<windows_core::IInspectable> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Tag)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+    pub fn SetTag<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTag)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
     pub fn ActualHeight(&self) -> windows_core::Result<f64> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -5100,10 +5144,22 @@ impl IFrameworkElement {
 pub struct IFrameworkElement_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     Triggers: usize,
-    Resources: usize,
-    SetResources: usize,
-    Tag: usize,
-    SetTag: usize,
+    pub Resources: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetResources: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub Tag: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetTag: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     Language: usize,
     SetLanguage: usize,
     ActualWidth: usize,
@@ -5899,6 +5955,334 @@ pub struct IMenuFlyoutStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_interface!(
+    INavigationView,
+    INavigationView_Vtbl,
+    0xe77a4b36_3dd1_53d9_9f97_65dccaa74a5c
+);
+impl windows_core::RuntimeType for INavigationView {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl INavigationView {
+    pub fn ItemInvoked<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<NavigationView>,
+                windows_core::Ref<NavigationViewItemInvokedEventArgs>,
+            ) + 'static,
+    {
+        let handler: TypedEventHandler<NavigationView, NavigationViewItemInvokedEventArgs> = {
+            let com = windows_core::imp::DelegateBox::< TypedEventHandler < NavigationView , NavigationViewItemInvokedEventArgs > , F >::new (& TypedEventHandlerBox::< NavigationView , NavigationViewItemInvokedEventArgs , F >::VTABLE , handler) ;
+            unsafe { core::mem::transmute(windows_core::imp::box_new(com)) }
+        };
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).ItemInvoked)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveItemInvoked,
+            ))
+        }
+    }
+}
+#[repr(C)]
+pub struct INavigationView_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    IsPaneOpen: usize,
+    SetIsPaneOpen: usize,
+    CompactModeThresholdWidth: usize,
+    SetCompactModeThresholdWidth: usize,
+    ExpandedModeThresholdWidth: usize,
+    SetExpandedModeThresholdWidth: usize,
+    FooterMenuItems: usize,
+    FooterMenuItemsSource: usize,
+    SetFooterMenuItemsSource: usize,
+    PaneFooter: usize,
+    SetPaneFooter: usize,
+    Header: usize,
+    SetHeader: usize,
+    HeaderTemplate: usize,
+    SetHeaderTemplate: usize,
+    DisplayMode: usize,
+    IsSettingsVisible: usize,
+    SetIsSettingsVisible: usize,
+    IsPaneToggleButtonVisible: usize,
+    SetIsPaneToggleButtonVisible: usize,
+    AlwaysShowHeader: usize,
+    SetAlwaysShowHeader: usize,
+    CompactPaneLength: usize,
+    SetCompactPaneLength: usize,
+    OpenPaneLength: usize,
+    SetOpenPaneLength: usize,
+    PaneToggleButtonStyle: usize,
+    SetPaneToggleButtonStyle: usize,
+    SelectedItem: usize,
+    SetSelectedItem: usize,
+    MenuItems: usize,
+    MenuItemsSource: usize,
+    SetMenuItemsSource: usize,
+    SettingsItem: usize,
+    AutoSuggestBox: usize,
+    SetAutoSuggestBox: usize,
+    MenuItemTemplate: usize,
+    SetMenuItemTemplate: usize,
+    MenuItemTemplateSelector: usize,
+    SetMenuItemTemplateSelector: usize,
+    MenuItemContainerStyle: usize,
+    SetMenuItemContainerStyle: usize,
+    MenuItemContainerStyleSelector: usize,
+    SetMenuItemContainerStyleSelector: usize,
+    MenuItemFromContainer: usize,
+    ContainerFromMenuItem: usize,
+    SelectionChanged: usize,
+    RemoveSelectionChanged: usize,
+    pub ItemInvoked: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveItemInvoked:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationView2,
+    INavigationView2_Vtbl,
+    0x05b428cf_014c_56dd_896a_a3e7089d73b5
+);
+impl windows_core::RuntimeType for INavigationView2 {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl INavigationView2 {
+    pub fn IsBackEnabled(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsBackEnabled)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetIsBackEnabled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsBackEnabled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct INavigationView2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    IsBackButtonVisible: usize,
+    SetIsBackButtonVisible: usize,
+    pub IsBackEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetIsBackEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationViewFactory,
+    INavigationViewFactory_Vtbl,
+    0xffea1ada_9232_5507_a320_ed2fadbe6127
+);
+impl windows_core::RuntimeType for INavigationViewFactory {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemBase,
+    INavigationViewItemBase_Vtbl,
+    0x33586494_af48_513f_be4d_f645e8c89005
+);
+impl windows_core::RuntimeType for INavigationViewItemBase {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewItemBase_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemBase2,
+    INavigationViewItemBase2_Vtbl,
+    0xd94ee683_d437_5523_9c5c_11d4804e471e
+);
+impl windows_core::RuntimeType for INavigationViewItemBase2 {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl INavigationViewItemBase2 {
+    pub fn IsSelected(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsSelected)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetIsSelected(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsSelected)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct INavigationViewItemBase2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub IsSelected:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetIsSelected:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemBaseFactory,
+    INavigationViewItemBaseFactory_Vtbl,
+    0x31b9d7b1_7c38_5916_99c6_c71f6b012b1b
+);
+impl windows_core::RuntimeType for INavigationViewItemBaseFactory {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewItemBaseFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemBaseStatics,
+    INavigationViewItemBaseStatics_Vtbl,
+    0x71a0c438_f0c2_5093_8906_c1c3c02de791
+);
+impl windows_core::RuntimeType for INavigationViewItemBaseStatics {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewItemBaseStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemInvokedEventArgs,
+    INavigationViewItemInvokedEventArgs_Vtbl,
+    0x074cebaa_5d05_547b_8cd6_d19ac2d9bb3b
+);
+impl windows_core::RuntimeType for INavigationViewItemInvokedEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl INavigationViewItemInvokedEventArgs {
+    pub fn InvokedItem(&self) -> windows_core::Result<windows_core::IInspectable> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).InvokedItem)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+    pub fn IsSettingsInvoked(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsSettingsInvoked)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct INavigationViewItemInvokedEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub InvokedItem: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub IsSettingsInvoked:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationViewItemInvokedEventArgs2,
+    INavigationViewItemInvokedEventArgs2_Vtbl,
+    0xe1cbb99f_19eb_5c7b_b982_854bb08d5eb7
+);
+impl windows_core::RuntimeType for INavigationViewItemInvokedEventArgs2 {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl INavigationViewItemInvokedEventArgs2 {
+    pub fn InvokedItemContainer(&self) -> windows_core::Result<NavigationViewItemBase> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).InvokedItemContainer)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct INavigationViewItemInvokedEventArgs2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub InvokedItemContainer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    INavigationViewStatics,
+    INavigationViewStatics_Vtbl,
+    0xdcd04caf_1904_564b_b0de_babaff9962f5
+);
+impl windows_core::RuntimeType for INavigationViewStatics {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
+    INavigationViewStatics2,
+    INavigationViewStatics2_Vtbl,
+    0x79588150_4a1b_5e7c_9f8a_ebc814ce773d
+);
+impl windows_core::RuntimeType for INavigationViewStatics2 {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct INavigationViewStatics2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
     IPointerPoint,
     IPointerPoint_Vtbl,
     0x0d430ee6_252c_59a4_b2a2_d44264dc6a40
@@ -6029,6 +6413,76 @@ pub struct IPointerRoutedEventArgs_Vtbl {
     pub GetCurrentPoint: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    IResourceDictionary,
+    IResourceDictionary_Vtbl,
+    0x1b690975_a710_5783_a6e1_15836f6186c2
+);
+impl windows_core::RuntimeType for IResourceDictionary {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+impl IResourceDictionary {
+    pub fn MergedDictionaries(
+        &self,
+    ) -> windows_core::Result<windows_collections::IVector<ResourceDictionary>> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).MergedDictionaries)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+    pub fn ThemeDictionaries(
+        &self,
+    ) -> windows_core::Result<
+        windows_collections::IMap<windows_core::IInspectable, windows_core::IInspectable>,
+    > {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).ThemeDictionaries)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct IResourceDictionary_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Source: usize,
+    SetSource: usize,
+    pub MergedDictionaries: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub ThemeDictionaries: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_interface!(
+    IResourceDictionaryFactory,
+    IResourceDictionaryFactory_Vtbl,
+    0xea22a48f_ab71_56f6_a392_d82310c8aa7b
+);
+impl windows_core::RuntimeType for IResourceDictionaryFactory {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct IResourceDictionaryFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
 }
@@ -13007,6 +13461,131 @@ impl windows_core::RuntimeName for MenuFlyoutItemBase {
 unsafe impl Send for MenuFlyoutItemBase {}
 unsafe impl Sync for MenuFlyoutItemBase {}
 #[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NavigationView(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    NavigationView,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    NavigationView,
+    IAnimationObject,
+    IVisualElement,
+    IVisualElement2,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl NavigationView {
+    pub fn new() -> windows_core::Result<Self> {
+        Self::INavigationViewFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        })
+    }
+    fn INavigationViewFactory<R, F: FnOnce(&INavigationViewFactory) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<NavigationView, INavigationViewFactory> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for NavigationView {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, INavigationView>();
+}
+unsafe impl windows_core::Interface for NavigationView {
+    type Vtable = <INavigationView as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <INavigationView as windows_core::Interface>::IID;
+}
+impl core::ops::Deref for NavigationView {
+    type Target = INavigationView;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for NavigationView {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.NavigationView";
+}
+unsafe impl Send for NavigationView {}
+unsafe impl Sync for NavigationView {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NavigationViewItemBase(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    NavigationViewItemBase,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    NavigationViewItemBase,
+    IAnimationObject,
+    IVisualElement,
+    IVisualElement2,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for NavigationViewItemBase {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, INavigationViewItemBase>();
+}
+unsafe impl windows_core::Interface for NavigationViewItemBase {
+    type Vtable = <INavigationViewItemBase as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <INavigationViewItemBase as windows_core::Interface>::IID;
+}
+impl core::ops::Deref for NavigationViewItemBase {
+    type Target = INavigationViewItemBase;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for NavigationViewItemBase {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.NavigationViewItemBase";
+}
+unsafe impl Send for NavigationViewItemBase {}
+unsafe impl Sync for NavigationViewItemBase {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NavigationViewItemInvokedEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    NavigationViewItemInvokedEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for NavigationViewItemInvokedEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, INavigationViewItemInvokedEventArgs>();
+}
+unsafe impl windows_core::Interface for NavigationViewItemInvokedEventArgs {
+    type Vtable = <INavigationViewItemInvokedEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <INavigationViewItemInvokedEventArgs as windows_core::Interface>::IID;
+}
+impl core::ops::Deref for NavigationViewItemInvokedEventArgs {
+    type Target = INavigationViewItemInvokedEventArgs;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for NavigationViewItemInvokedEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs";
+}
+unsafe impl Send for NavigationViewItemInvokedEventArgs {}
+unsafe impl Sync for NavigationViewItemInvokedEventArgs {}
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ParagraphAlignment(pub i32);
 impl ParagraphAlignment {
@@ -13296,6 +13875,60 @@ impl windows_core::RuntimeType for Rect {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"struct(Windows.Foundation.Rect;f4;f4;f4;f4)");
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResourceDictionary(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ResourceDictionary,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(ResourceDictionary, windows_collections::IIterable < windows_collections::IKeyValuePair < windows_core::IInspectable, windows_core::IInspectable > >, windows_collections::IMap < windows_core::IInspectable, windows_core::IInspectable >, DependencyObject);
+impl ResourceDictionary {
+    pub fn new() -> windows_core::Result<Self> {
+        Self::IResourceDictionaryFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        })
+    }
+    fn IResourceDictionaryFactory<
+        R,
+        F: FnOnce(&IResourceDictionaryFactory) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            ResourceDictionary,
+            IResourceDictionaryFactory,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for ResourceDictionary {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IResourceDictionary>();
+}
+unsafe impl windows_core::Interface for ResourceDictionary {
+    type Vtable = <IResourceDictionary as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IResourceDictionary as windows_core::Interface>::IID;
+}
+impl core::ops::Deref for ResourceDictionary {
+    type Target = IResourceDictionary;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+impl windows_core::RuntimeName for ResourceDictionary {
+    const NAME: &'static str = "Microsoft.UI.Xaml.ResourceDictionary";
+}
+unsafe impl Send for ResourceDictionary {}
+unsafe impl Sync for ResourceDictionary {}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RichEditClipboardFormat(pub i32);

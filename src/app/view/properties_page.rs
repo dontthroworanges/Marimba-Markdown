@@ -9,26 +9,26 @@ use super::*;
 const COLUMN_SPACING: f64 = 16.0;
 /// Narrower windows show the columns one under the other.
 const TWO_COLUMNS_WINDOW: f64 = 860.0;
+/// More than there is above the first section: with this much over it, the page is at its top.
+const TOP_ROOM: f64 = 200.0;
+/// The widest the text behind an info icon is.
+const INFO_WIDTH: f64 = 360.0;
 
 impl Editor {
     pub(super) fn properties_page(&self, context: &mut ViewContext<Self>) -> View {
         let custom = StackPanel::new().spacing(4.0).children((
-            section("Custom properties"),
+            self.property_section(0),
             self.custom_properties(context),
-            section("Properties Template"),
-            self.template_card(context),
-            section("Picture format"),
-            self.picture_format_card(context),
-            section("GitHub Markdown"),
-            self.github_card(context),
-            section("Dictionary"),
+            self.property_section(1),
             self.dictionary_card(context),
-            section("Theme"),
+            self.property_section(2),
             self.theme_card(context),
+            self.property_section(3),
+            self.markdown_format_card(context),
         ));
         let file = StackPanel::new()
             .spacing(4.0)
-            .children((section("File properties"), self.file_properties()));
+            .children((self.property_section(4), self.file_properties()));
         // Two thirds and one third of the page.
         let (columns, row, column) = if self.window_width >= TWO_COLUMNS_WINDOW {
             ([GridLength::Star(2.0), GridLength::Star(1.0)], 0, 1)
@@ -51,7 +51,40 @@ impl Editor {
         )
     }
 
-    /// The document's front matter, without its dictionary.
+    /// The heading of a section in `PROPERTY_SECTIONS`, which the categories link to.
+    fn property_section(&self, index: usize) -> View {
+        Grid::new()
+            .element_ref(&self.property_sections[index])
+            .children((section(PROPERTY_SECTIONS[index].1),))
+    }
+
+    /// Scrolls to the section with this tag in the categories, or to the top of the page for
+    /// Document Properties itself.
+    pub(in crate::app) fn scroll_to_property_section(&self, tag: &str) {
+        let (index, below) = if tag == PROPERTIES_TAG {
+            (0, TOP_ROOM)
+        } else if let Some(index) = PROPERTY_SECTIONS.iter().position(|&(name, _)| name == tag) {
+            (index, 0.0)
+        } else {
+            return;
+        };
+        // A screen reader choosing a link reports it, Document Properties, and it again; a scroll
+        // that has started can lose the next.
+        let latest = Rc::clone(&self.property_link);
+        let link = latest.get() + 1;
+        latest.set(link);
+        _ = self.property_sections[index].request_native_object(move |result| {
+            if latest.get() == link
+                && let Ok(section) = result
+                && let Err(error) = settings_nav::scroll_to(&section, below)
+            {
+                crate::log::log!("scrolling to a section: {error:?}");
+            }
+        });
+    }
+
+    /// The document's front matter, without its dictionary, and under it the templates that add to
+    /// it.
     fn custom_properties(&self, context: &mut ViewContext<Self>) -> View {
         let note = if self.mode == Mode::Source {
             "In the Markdown view, edit properties in the front matter between the --- lines at \
@@ -102,20 +135,28 @@ impl Editor {
         card_border().content(
             StackPanel::new()
                 .spacing(12.0)
-                .children((description(note), body, add)),
+                .children((
+                    description(note),
+                    body,
+                    add,
+                    Border::new()
+                        .background(DIVIDER)
+                        .height(1.0)
+                        .margin(Thickness::xy(0.0, 4.0)),
+                    self.property_template(context),
+                )),
         )
     }
 
-    /// Writes every picture in the document one way or the other, in either view.
-    fn picture_format_card(&self, context: &mut ViewContext<Self>) -> View {
-        let buttons = PICTURE_FORMATS
-            .map(|(name, format)| {
-                let button = Button::new()
-                    .on_click(context.message(Msg::Command(Command::PictureFormat(format))))
-                    .content(format!("Change to {name}"));
-                (name, button)
-            });
-        let note: View = match &self.picture_note {
+    /// Writes what the document has in two forms one way or the other, in either view: for
+    /// SharePoint Knowledge Base pages, or for other apps.
+    fn markdown_format_card(&self, context: &mut ViewContext<Self>) -> View {
+        // What was last done; before that, the GitHub Markdown found in the document.
+        let note = self
+            .picture_note
+            .as_ref()
+            .or(self.github.as_ref().map(|note| &note.text));
+        let note: View = match note {
             Some(note) => TextBlock::new()
                 .text(note.clone())
                 .text_wrapping(TextWrapping::Wrap)
@@ -125,10 +166,15 @@ impl Editor {
         card_border().content(
             StackPanel::new().spacing(12.0).children((
                 description(
-                    "Changes how every picture and video in this document is written. The \
-                     SharePoint KB format (:::image) is for Knowledge Base pages. Standard \
-                     Markdown, ![alt text](address), is for SharePoint's Markdown viewer and most \
-                     other apps, which show pictures but may not play videos.",
+                    "The SharePoint KB format is for Knowledge Base pages. Changes pictures and \
+                     videos on a line of their own to :::image, <img> ones too (without their \
+                     size), and GitHub's math to SharePoint's. Alerts, such as [!NOTE], and \
+                     footnotes have no SharePoint form and stay as they are written.",
+                ),
+                description(
+                    "Standard Markdown is for SharePoint's Markdown viewer and most other apps, \
+                     which show pictures but may not play videos. Changes pictures and videos to \
+                     ![alt text](address). Math stays as it is.",
                 ),
                 description(
                     "Addresses and alt text are kept. Titles and other settings that the new \
@@ -136,32 +182,14 @@ impl Editor {
                      or go back to the page and undo it.",
                 ),
                 // One under the other: side by side they do not fit a narrow window.
-                StackPanel::new().spacing(8.0).keyed_children(buttons),
-                note,
-            )),
-        )
-    }
-
-    /// Writes the document's GitHub Markdown as SharePoint does, in either view.
-    fn github_card(&self, context: &mut ViewContext<Self>) -> View {
-        let note: View = match &self.github {
-            Some(note) => TextBlock::new()
-                .text(note.text.clone())
-                .text_wrapping(TextWrapping::Wrap)
-                .into(),
-            None => View::empty(),
-        };
-        card_border().content(
-            StackPanel::new().spacing(12.0).children((
-                description(
-                    "For a document from GitHub that is to be a Knowledge Base page. Changes \
-                     pictures on a line of their own, <img> ones too (without their size), and \
-                     GitHub's math to the SharePoint KB format. Alerts, such as [!NOTE], and \
-                     footnotes have no SharePoint form and stay as they are written.",
-                ),
-                Button::new()
-                    .on_click(context.message(Msg::Command(Command::GitHubToSharePoint)))
-                    .content("Change to SharePoint KB format"),
+                StackPanel::new().spacing(8.0).children((
+                    Button::new()
+                        .on_click(context.message(Msg::Command(Command::GitHubToSharePoint)))
+                        .content("Change to SharePoint KB format"),
+                    Button::new()
+                        .on_click(context.message(Msg::Command(Command::PicturesToStandard)))
+                        .content("Change to Standard Markdown"),
+                )),
                 note,
             )),
         )
@@ -265,7 +293,7 @@ impl Editor {
     }
 
     /// A property template to apply, chosen from the user's templates, and the one last applied.
-    fn template_card(&self, context: &mut ViewContext<Self>) -> View {
+    fn property_template(&self, context: &mut ViewContext<Self>) -> View {
         let source = self.mode == Mode::Source;
         let names: Vec<String> = self
             .property_templates
@@ -276,9 +304,8 @@ impl Editor {
         let chosen = self.document_template();
         let note: View = if source {
             description(
-                "In the Markdown view, edit properties in the front matter, where \
-                 MarimbaMarkdownPropTemplate: names the template applied. Switch back to \
-                 Visual to apply a template here.",
+                "In the Markdown view, MarimbaMarkdownPropTemplate: in the front matter names the \
+                 template applied. Switch back to Visual to apply a template here.",
             )
         } else if names.is_empty() {
             description("You have no property templates yet. Make one in Property Templates.")
@@ -341,41 +368,53 @@ impl Editor {
             };
             TextBlock::new().text(text).text_wrapping(TextWrapping::Wrap).into()
         };
-        card_border().content(
-            StackPanel::new().spacing(12.0).children((
+        StackPanel::new().spacing(12.0).children((
+            StackPanel::new().spacing(4.0).children((
+                StackPanel::new()
+                    .orientation(Orientation::Horizontal)
+                    .spacing(4.0)
+                    .children((
+                        TextBlock::new()
+                            .text("Property template")
+                            .vertical_alignment(VerticalAlignment::Center),
+                        info_button(
+                            "About property templates",
+                            &[
+                                "Choose a template and select Apply to add its properties to this \
+                                 document. Properties the document already has take the \
+                                 template's values, unless the template leaves a value empty. The \
+                                 document's other properties stay as they are. Save the document \
+                                 to keep the changes.",
+                                "The name of the template applied is stored in the document \
+                                 itself, in a custom property named \
+                                 \"MarimbaMarkdownPropTemplate\". It is not shown with the other \
+                                 properties, and is not included in exports.",
+                            ],
+                        ),
+                    )),
                 description(
-                    "Choose a template and select Apply to add its properties to this document. \
-                     Properties the document already has take the template's values, unless \
-                     the template leaves a value empty. The document's other properties stay \
-                     as they are. Save the document to keep the changes.",
+                    "Adds the template's properties to this document. Values it sets replace the \
+                     document's own.",
                 ),
-                description(
-                    "The name of the template applied is stored in the document itself, in a \
-                     custom property named \"MarimbaMarkdownPropTemplate\". It is not shown \
-                     with the other properties, and is not included in exports.",
-                ),
-                applied,
-                StackPanel::new().spacing(4.0).children((
-                    TextBlock::new().text("Property template"),
-                    StackPanel::new()
-                        .orientation(Orientation::Horizontal)
-                        .spacing(8.0)
-                        .children((
-                            chooser,
-                            Button::new()
-                                .is_enabled(can_apply)
-                                .on_click(context.message(Msg::ApplyDocumentTemplate))
-                                .content("Apply"),
-                        )),
-                )),
-                note,
-                HyperlinkButton::new()
-                    .on_click(context.message(Msg::SettingsCategory(Some(TEMPLATES_TAG.into()))))
-                    // Line the link's text up with the text above.
-                    .margin(Thickness::new(-11.0, -4.0, 0.0, 0.0))
-                    .content("Manage templates in Property Templates"),
             )),
-        )
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(8.0)
+                .children((
+                    chooser,
+                    Button::new()
+                        .is_enabled(can_apply)
+                        .on_click(context.message(Msg::ApplyDocumentTemplate))
+                        .content("Apply"),
+                )),
+            applied,
+            note,
+            HyperlinkButton::new()
+                .on_click(context.message(Msg::SettingsCategory(Some(TEMPLATES_TAG.into()))))
+                // Line the link's text up with the text above.
+                .margin(Thickness::new(-11.0, -4.0, 0.0, 0.0))
+                .content("Manage templates in Property Templates"),
+        ))
     }
 
     /// What Windows knows about the file.
@@ -452,6 +491,32 @@ fn property_row(context: &mut ViewContext<Editor>, index: usize, entry: &Propert
                 .tooltip("Remove property")
                 .in_column(2),
         ))
+}
+
+/// An info icon that opens `paragraphs` beside it: a button, so that the keyboard and a screen
+/// reader, which knows it as `name`, can open them too.
+fn info_button(name: &str, paragraphs: &[&str]) -> View {
+    let text = paragraphs
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            (index as u64, TextBlock::new().text(*text).text_wrapping(TextWrapping::Wrap))
+        })
+        .collect::<Vec<_>>();
+    Button::new()
+        .style(ButtonStyle::Subtle)
+        .automation_name(name)
+        .content(fluent_icon(icons::INFO, 16.0))
+        .flyout_with(
+            Flyout::rich(
+                StackPanel::new()
+                    .spacing(8.0)
+                    .max_width(INFO_WIDTH)
+                    .keyed_children(text),
+            )
+            .placement(FlyoutPlacement::BottomEdgeAlignedLeft),
+        )
+        .into()
 }
 
 /// Small, muted text, as a setting's description.

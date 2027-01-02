@@ -14,7 +14,7 @@ mod structure;
 #[cfg(test)]
 mod tests;
 
-pub use images::{Switched, switch_pictures, switched, switch_pictures_in_source};
+pub use images::{switch_pictures, switched, switch_pictures_in_source};
 pub use github::{
     Converted, GitHubMarkdown, github_markdown, github_to_sharepoint,
     github_to_sharepoint_in_source,

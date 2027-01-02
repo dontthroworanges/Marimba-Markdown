@@ -180,7 +180,6 @@ impl Editor {
                     .foreground(MUTED)
                     .font_size(12.0),
             ));
-        let badge = self.dirty && self.options.unsaved_badge;
         let title = Grid::new().background(palette.band_fill).children((
             // Settings has a back button at the top left, as in Notepad.
             TitleBar::new()
@@ -195,18 +194,14 @@ impl Editor {
                 .vertical_alignment(VerticalAlignment::Center)
                 .children((
                     TextBlock::new()
-                        .text(if badge {
-                            self.document_name()
-                        } else {
-                            self.document_title()
-                        })
+                        .text(self.document_name())
                         .foreground(palette.on_band)
                         .font_size(12.0)
                         .text_trimming(TextTrimming::CharacterEllipsis)
                         .max_lines(1)
                         .vertical_alignment(VerticalAlignment::Center)
                         .grid_column(0),
-                    if badge {
+                    if self.dirty {
                         unsaved_badge().in_column(1)
                     } else if self.saved_tag.is_some() {
                         saved_tag().in_column(1)

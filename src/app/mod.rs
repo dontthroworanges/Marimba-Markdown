@@ -22,6 +22,7 @@ mod pdf;
 mod property_templates;
 mod recent;
 mod settings;
+mod settings_nav;
 mod spelling;
 mod style_menu;
 mod styles_box;
@@ -194,8 +195,8 @@ pub const CASE_MENU: [(&str, TextCase); 5] = [
     ("tOGGLE cASE", TextCase::Toggle),
 ];
 
-/// How pictures can be written, for Settings › Options › Picture format, Document
-/// Properties › Picture format, and Image › Image Format's menu.
+/// How pictures can be written, for Settings › Options › Picture format and Image › Image
+/// Format's menu.
 pub const PICTURE_FORMATS: [(&str, PictureSyntax); 2] = [
     ("SharePoint KB format", PictureSyntax::SharePoint),
     ("Standard Markdown", PictureSyntax::Standard),
@@ -549,8 +550,8 @@ pub enum Command {
     ClearFormatting,
     /// The Image tab: a command for the selected picture or video.
     Image(ImageCommand),
-    /// Document Properties › Picture format: write every picture on the page this way.
-    PictureFormat(PictureSyntax),
+    /// Document Properties › Markdown format: write every picture on the page as standard Markdown.
+    PicturesToStandard,
     /// Write the document's GitHub pictures and equations as SharePoint does.
     GitHubToSharePoint,
     Kind(ParagraphKind),
@@ -711,9 +712,9 @@ pub enum Msg {
     DocumentTheme(Option<usize>),
     /// Document Properties › Theme › Apply: put the theme chosen in the document, and use it.
     ApplyDocumentTheme,
-    /// Document Properties › Properties Template: by index in `property_templates::Library::templates`.
+    /// Document Properties › Custom properties: by index in `property_templates::Library::templates`.
     DocumentTemplate(Option<usize>),
-    /// Document Properties › Properties Template › Apply: put the template's properties in the document.
+    /// Document Properties › Custom properties › Apply: put the template's properties in the document.
     ApplyDocumentTemplate,
     RawProperties(String),
     DialogField(usize, String),
@@ -763,9 +764,9 @@ pub enum Msg {
     CloudDone(cloud::Action, Result<(), String>),
     /// The file that OneDrive's temporary copy (the first path) is of was looked for.
     OriginalFound(PathBuf, Option<PathBuf>),
-    /// A choice in View › Theme, or Settings › Appearance › App theme.
+    /// A choice in View › Theme, or Settings › App Appearance › App theme.
     ThemeChosen(Option<usize>),
-    /// Settings › Appearance › Accent color: by index in `theme::ACCENT_CHOICES`, and one of the
+    /// Settings › App Appearance › Accent color: by index in `theme::ACCENT_CHOICES`, and one of the
     /// Windows colors under it.
     AccentChoice(Option<usize>),
     AccentColor(Color),
@@ -823,12 +824,12 @@ pub enum Msg {
     CloseSettings,
     /// A category picked down the left of Settings, by tag.
     SettingsCategory(Option<String>),
+    /// An item in Settings' categories was chosen, by its tag, even if it was already selected.
+    SettingsLink(String),
     /// Settings › Options › Show heading styles in Navigation.
     HeadingStyles(bool),
     /// Settings › Options › Always show the Document Editor.
     DocumentEditor(bool),
-    /// Settings › Options › Unsaved badge.
-    UnsavedBadge(bool),
     /// Settings › Options › Ask before applying a document theme.
     AskDocumentTheme(bool),
     /// Settings › Theme Manager › Default theme: by index in its list, where "Last used" comes
@@ -949,7 +950,7 @@ enum Purpose {
     /// Make these words the dictionary in the Markdown view's front matter.
     SetDictionary(Vec<String>),
     /// Write its pictures this way.
-    PictureFormat(PictureSyntax),
+    PicturesToStandard,
     /// Give these headings of the Markdown view (by index, with their text) a new level, or
     /// make them paragraphs.
     HeadingLevel {
@@ -1151,17 +1152,30 @@ pub enum SettingsCategory {
     About,
 }
 
-/// Settings › Property Templates' tag, which Document Properties › Properties Template links to.
+/// Settings › Property Templates' tag, which Document Properties › Custom properties links to.
 pub const TEMPLATES_TAG: &str = "templates";
 
 /// Settings' categories: tag, name and category.
 pub const SETTINGS_CATEGORIES: [(&str, &str, SettingsCategory); 6] = [
-    ("properties", "Document Properties", SettingsCategory::Properties),
+    (PROPERTIES_TAG, "Document Properties", SettingsCategory::Properties),
     ("options", "Options", SettingsCategory::Options),
-    ("appearance", "Appearance", SettingsCategory::Appearance),
+    ("appearance", "App Appearance", SettingsCategory::Appearance),
     ("themes", "Theme Manager", SettingsCategory::Themes),
     (TEMPLATES_TAG, "Property Templates", SettingsCategory::Templates),
     ("about", "About", SettingsCategory::About),
+];
+
+/// Document Properties' tag in Settings' categories.
+pub const PROPERTIES_TAG: &str = "properties";
+
+/// The sections of Settings › Document Properties, linked to under it in the categories: tag and
+/// name.
+pub const PROPERTY_SECTIONS: [(&str, &str); 5] = [
+    ("properties-custom", "Custom properties"),
+    ("properties-dictionary", "Dictionary"),
+    ("properties-theme", "Theme"),
+    ("properties-markdown", "Markdown format"),
+    ("properties-file", "File properties"),
 ];
 
 /// The choices made in Settings.
@@ -1171,8 +1185,6 @@ pub struct Options {
     pub heading_styles: bool,
     /// Open the Document Editor pane at every start.
     pub document_editor: bool,
-    /// Show unsaved changes as a badge in the title bar, rather than "(Unsaved)".
-    pub unsaved_badge: bool,
     /// Ask, before Document Properties › Theme › Apply, as it saves the document.
     pub ask_document_theme: bool,
     /// Check GitHub for a newer version when the app starts (Settings › About).
@@ -1252,7 +1264,7 @@ pub struct Editor {
     pub(super) property_template_name: String,
     pub(super) property_template_yaml: String,
     pub(super) template_chooser_key: u64,
-    /// Document Properties › Properties Template: the choice in the list, until Apply.
+    /// Document Properties › Custom properties: the choice in the list, until Apply.
     pub(super) document_template_choice: Option<usize>,
     properties: Properties,
     /// The WebView2 the page runs in, and the channel to it.
@@ -1309,7 +1321,8 @@ pub struct Editor {
     update_progress: std::sync::Arc<std::sync::atomic::AtomicU8>,
     update_tick: Option<ComponentTask>,
     dialog: Option<Dialog>,
-    /// What changing the open document's picture format did, said in Document Properties.
+    /// What changing the open document's pictures to standard Markdown did, said in Document
+    /// Properties.
     picture_note: Option<String>,
     /// The open document's GitHub Markdown: the offer to change it, or what that did.
     github: Option<GitHubNote>,
@@ -1324,6 +1337,13 @@ pub struct Editor {
     pub(super) options: Options,
     /// The Settings page, when it is showing over the window, and its category.
     pub(super) settings: Option<SettingsCategory>,
+    /// Settings' grid, and what watches its categories for the item chosen.
+    pub(super) settings_grid: ElementRef<Grid>,
+    settings_hook: Rc<std::cell::RefCell<Option<settings_nav::Hook>>>,
+    /// The headings of Document Properties' sections, as in `PROPERTY_SECTIONS`.
+    pub(super) property_sections: [ElementRef<Grid>; PROPERTY_SECTIONS.len()],
+    /// Counts the links chosen, so that only the last of several at once scrolls.
+    pub(super) property_link: Rc<std::cell::Cell<u64>>,
     show_navigation: bool,
     /// View › Markdown Syntax: the pane on the right, which shows only in the Markdown view.
     show_syntax: bool,
@@ -1428,7 +1448,7 @@ pub struct Editor {
     scheme_known: bool,
     /// The accent color in use, for the title band: Windows', or the one chosen.
     accent: Color,
-    /// Settings › Appearance: an accent color of the app's own.
+    /// Settings › App Appearance: an accent color of the app's own.
     accent_choice: Option<Color>,
     /// While the window shows its other theme for a moment, so that its controls take up a new
     /// accent color (see `update_accent`): the wait for it to end.
@@ -1695,7 +1715,6 @@ impl Component for Editor {
             options: Options {
                 heading_styles: saved.heading_styles,
                 document_editor: saved.document_editor,
-                unsaved_badge: saved.unsaved_badge,
                 ask_document_theme: !saved.no_document_theme_warning,
                 check_updates: !saved.no_update_check,
                 cursor_space: saved
@@ -1720,6 +1739,10 @@ impl Component for Editor {
             collapsed: HashSet::new(),
             selected_headings: Default::default(),
             headings_list: ElementRef::new(),
+            settings_grid: ElementRef::new(),
+            settings_hook: Rc::default(),
+            property_sections: std::array::from_fn(|_| ElementRef::new()),
+            property_link: Rc::default(),
             headings_hook: Rc::default(),
             heading_menu: None,
             page_watched: false,
@@ -2125,6 +2148,7 @@ impl Editor {
                     self.settings = Some(category);
                 }
             }
+            Msg::SettingsLink(tag) => self.scroll_to_property_section(&tag),
             Msg::HeadingStyles(on) => self.options.heading_styles = on,
             Msg::DocumentEditor(on) => {
                 self.options.document_editor = on;
@@ -2133,7 +2157,6 @@ impl Editor {
                     self.run(Command::ToggleNavigation);
                 }
             }
-            Msg::UnsavedBadge(on) => self.options.unsaved_badge = on,
             Msg::AskDocumentTheme(on) => self.options.ask_document_theme = on,
             Msg::DefaultTextTheme(index) => self.choose_default_text_theme(index),
             Msg::DefaultPictureFormat(index) => {
@@ -2867,7 +2890,7 @@ impl Editor {
                 }
                 Mode::Visual => self.change_dictionary(words),
             },
-            Purpose::PictureFormat(format) => self.pictures_read(id, format, &message),
+            Purpose::PicturesToStandard => self.pictures_read(id, &message),
             Purpose::GitHubToSharePoint => self.github_read(id, &message),
         }
     }
@@ -2901,6 +2924,7 @@ impl Editor {
             }
         };
         crate::log::log!("GitHub Markdown changed: {done:?}");
+        self.picture_note = None;
         self.github = Some(GitHubNote {
             text: github_done_note(done, github_markdown(&document)),
             offer: false,
@@ -2910,17 +2934,18 @@ impl Editor {
         }
     }
 
-    /// The page's content, `message`, asked for to write its pictures in `format`: sends it back
-    /// so, as one edit to undo, and says what was done.
-    fn pictures_read(&mut self, id: u64, format: PictureSyntax, message: &Value) {
-        let done = match message["markdown"].as_str() {
+    /// The page's content, `message`, asked for to write its pictures as standard Markdown: sends
+    /// it back so, as one edit to undo, and says what was done.
+    fn pictures_read(&mut self, id: u64, message: &Value) {
+        let format = PictureSyntax::Standard;
+        let (document, done) = match message["markdown"].as_str() {
             Some(markdown) => {
-                let (markdown, done) = switch_pictures_in_source(markdown, format);
+                let (changed, done) = switch_pictures_in_source(markdown, format);
                 if done.changed > 0 {
                     self.page
-                        .post(json!({ "type": "setSource", "markdown": markdown }));
+                        .post(json!({ "type": "setSource", "markdown": changed }));
                 }
-                done
+                (parse(&changed), done)
             }
             None => {
                 let mut document = Document {
@@ -2935,12 +2960,25 @@ impl Editor {
                         "doc": bridge::to_pm(&document),
                     }));
                 }
-                done
+                (document, done)
             }
         };
-        crate::log::log!("picture format {format:?}: {done:?}");
-        let note = picture_format_note(format, done);
-        self.picture_note = Some(note);
+        crate::log::log!("pictures to standard Markdown: {done:?}");
+        self.picture_note = Some(standard_pictures_note(done.changed));
+        // The bar above the page: an offer counts what there is now, and what an earlier change
+        // did no longer holds.
+        self.github = self
+            .github
+            .as_ref()
+            .filter(|note| note.offer || done.changed == 0)
+            .and_then(|note| {
+                if note.offer {
+                    github_offer(github_markdown(&document))
+                        .map(|text| GitHubNote { text, offer: true })
+                } else {
+                    Some(note.clone())
+                }
+            });
     }
 
     /// The Markdown for a document from the page, with the page's properties.
@@ -2956,7 +2994,7 @@ impl Editor {
         theme::Palette::new(self.scheme == ColorScheme::Dark, self.accent)
     }
 
-    /// Settings › Appearance › Accent color: a color of the app's own, or Windows' (None).
+    /// Settings › App Appearance › Accent color: a color of the app's own, or Windows' (None).
     fn choose_accent(&mut self, choice: Option<Color>, context: &ComponentContext<Self>) {
         if choice != self.accent_choice {
             self.accent_choice = choice;
@@ -3031,7 +3069,6 @@ impl Editor {
             explorer_width: Some(self.navigation_width),
             heading_styles: self.options.heading_styles,
             document_editor: self.options.document_editor,
-            unsaved_badge: self.options.unsaved_badge,
             no_document_theme_warning: !self.options.ask_document_theme,
             cursor_space: Some(self.options.cursor_space),
             // No longer chosen here (the text theme has it), but kept as it was for builds of
@@ -3260,9 +3297,9 @@ impl Editor {
             Command::Theme(choice) => self.theme = choice,
             Command::SwitchBackground => self.dark_page = !self.dark_page,
             // In either view: the page's content comes as a reply (see `pictures_read`).
-            Command::PictureFormat(format) => {
+            Command::PicturesToStandard => {
                 let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
-                self.request(Purpose::PictureFormat(format), what);
+                self.request(Purpose::PicturesToStandard, what);
             }
             Command::GitHubToSharePoint => {
                 let what = if self.mode == Mode::Source { "markdown" } else { "doc" };
@@ -4152,27 +4189,28 @@ impl Editor {
     }
 }
 
-/// What writing the document's pictures in `format` did, for the user.
-fn picture_format_note(format: PictureSyntax, done: Switched) -> String {
-    let name = PICTURE_FORMATS
-        .iter()
-        .find(|(_, other)| *other == format)
-        .map_or("", |(name, _)| name);
-    let mut note = match (done.changed, done.left) {
-        (0, 0) => format!("No pictures needed changing to {name}."),
-        (0, _) => "No pictures were changed.".to_string(),
-        (1, _) => format!("1 picture was changed to {name}."),
-        (count, _) => format!("{count} pictures were changed to {name}."),
-    };
-    if done.left > 0 {
-        note += &match done.left {
-            1 => " 1 picture was".to_string(),
-            count => format!(" {count} pictures were"),
-        };
-        note += " left in standard Markdown, inside a line of text, a link, a list or a table: \
-                 the SharePoint KB format needs a line of its own.";
+/// What writing the document's pictures as standard Markdown did, for the user.
+fn standard_pictures_note(changed: usize) -> String {
+    match changed {
+        0 => "There were no pictures to change to standard Markdown.".to_string(),
+        1 => "1 picture was changed to standard Markdown. Undo changes it back.".to_string(),
+        _ => format!(
+            "{changed} pictures were changed to standard Markdown. Undo changes them back."
+        ),
     }
-    note
+}
+
+/// How many pictures changing a page to SharePoint's form left, and why, in a sentence of its own.
+fn pictures_left_note(left: usize) -> String {
+    let pictures = match left {
+        0 => return String::new(),
+        1 => "1 picture was".to_string(),
+        _ => format!("{left} pictures were"),
+    };
+    format!(
+        " {pictures} left in standard Markdown, inside a line of text, a link, a list, a table, an \
+         alert or a footnote: the SharePoint KB format needs a line of its own."
+    )
 }
 
 /// "1 alert", "2 alerts", joined with "and"; empty if there are none of any.
@@ -4222,7 +4260,7 @@ fn github_done_note(done: Converted, left: GitHubMarkdown) -> String {
     } else {
         format!("{changed} were changed to the SharePoint KB format. Undo changes them back.")
     };
-    note + &github_kept(left)
+    note + &pictures_left_note(done.left) + &github_kept(left)
 }
 
 /// A file name from the page's first heading, as SharePoint page names usually match it.
@@ -5329,6 +5367,20 @@ mod tests {
         assert_eq!(words_label(999), "999 words");
         assert_eq!(words_label(1204), "1,204 words");
         assert_eq!(words_label(1234567), "1,234,567 words");
+    }
+
+    #[test]
+    fn pictures_that_stay_are_mentioned() {
+        let (page, done) = github_to_sharepoint_in_source(
+            "![A](a.png)\n\nSee ![B](b.png) here\n\n> [!NOTE]\n> C\n",
+        );
+        let note = github_done_note(done, github_markdown(&parse(&page)));
+        assert!(note.starts_with("1 picture was changed to the SharePoint KB format."), "{note}");
+        assert!(note.contains(" 1 picture was left in standard Markdown, inside a line"), "{note}");
+        assert!(note.contains("1 alert has no SharePoint form"), "{note}");
+        // Nothing left: nothing said.
+        let (_, done) = github_to_sharepoint_in_source("![A](a.png)\n");
+        assert!(!github_done_note(done, GitHubMarkdown::default()).contains("left"));
     }
 
     #[test]

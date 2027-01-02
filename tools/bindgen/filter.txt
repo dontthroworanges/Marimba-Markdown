@@ -65,7 +65,7 @@ Windows.Foundation.Point
 Microsoft.UI.Xaml.Controls.AppBarSeparator::{}
 Microsoft.UI.Xaml.XamlRoot::{}
 Microsoft.UI.Xaml.IXamlRoot2::{ContentIslandEnvironment}
-Microsoft.UI.Xaml.IFrameworkElement::{RequestedTheme, SizeChanged, ActualHeight, MaxWidth}
+Microsoft.UI.Xaml.IFrameworkElement::{RequestedTheme, SizeChanged, ActualHeight, MaxWidth, Tag, Resources}
 Microsoft.UI.Xaml.SizeChangedEventHandler
 Microsoft.UI.Xaml.SizeChangedEventArgs::{}
 Microsoft.UI.Xaml.ElementTheme
@@ -123,3 +123,11 @@ Microsoft.UI.Xaml.Controls.Button::{}
 Microsoft.UI.Xaml.Controls.IButton::{Flyout}
 Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{}
 Microsoft.UI.Xaml.Controls.Primitives.IFlyoutBase::{Hide}
+Microsoft.UI.Xaml.Controls.NavigationView::{}
+Microsoft.UI.Xaml.Controls.INavigationView::{ItemInvoked}
+Microsoft.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs::{}
+Microsoft.UI.Xaml.Controls.INavigationViewItemInvokedEventArgs2::{InvokedItemContainer}
+Microsoft.UI.Xaml.Controls.NavigationViewItemBase::{}
+Microsoft.UI.Xaml.Controls.INavigationView2::{IsBackEnabled}
+Microsoft.UI.Xaml.BringIntoViewOptions::{}
+Microsoft.UI.Xaml.ResourceDictionary::{}

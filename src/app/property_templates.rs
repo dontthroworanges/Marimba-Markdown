@@ -293,7 +293,7 @@ impl Editor {
         }
     }
 
-    /// Document Properties › Properties Template: the template chosen, by index in the list.
+    /// Document Properties › Custom properties: the template chosen, by index in the list.
     /// None until one is chosen: the list then says to select one, so a template showing in it
     /// is never taken for one already applied (that is said under it).
     pub(super) fn document_template_index(&self) -> Option<usize> {
@@ -301,7 +301,7 @@ impl Editor {
         self.document_template_choice.filter(|&index| index < count)
     }
 
-    /// The template Document Properties › Properties Template › Apply would apply, and what is
+    /// The template Document Properties › Custom properties › Apply would apply, and what is
     /// wrong with its YAML, if anything.
     pub(super) fn document_template(&self) -> Option<(&Template, Option<String>)> {
         let template = self
@@ -318,7 +318,7 @@ impl Editor {
         Some((name, have))
     }
 
-    /// Document Properties › Properties Template › Apply: the template's properties in the
+    /// Document Properties › Custom properties › Apply: the template's properties in the
     /// document, and its name in the document's `MarimbaMarkdownPropTemplate` property. As with
     /// other changes to its properties, it is saved with the document.
     pub(super) fn apply_document_template(&mut self) {

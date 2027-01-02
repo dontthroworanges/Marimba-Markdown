@@ -1,4 +1,4 @@
-//! Light and dark themes, the accent color (Windows' or one chosen in Settings › Appearance), and
+//! Light and dark themes, the accent color (Windows' or one chosen in Settings › App Appearance), and
 //! the colors the app picks itself.
 //!
 //! Most of the window follows the theme through WinUI theme brushes (`Brush::Theme`), which XAML
@@ -27,7 +27,7 @@ pub const THEMES: [(&str, ThemeChoice); 3] = [
     ("Dark", ThemeChoice::Dark),
 ];
 
-/// Settings › Appearance › Accent color: Windows', or one of `ACCENTS`.
+/// Settings › App Appearance › Accent color: Windows', or one of `ACCENTS`.
 pub const ACCENT_CHOICES: [&str; 2] = ["Use Windows accent color", "Custom"];
 
 /// The 48 "Windows colors", in the order Windows Settings shows them.

@@ -61,7 +61,7 @@ pub struct Settings {
     pub theme: Option<String>,
     /// Settings › Options: new pictures are written in standard Markdown, not SharePoint's form.
     pub standard_pictures: bool,
-    /// Settings › Appearance: the accent color, "#RRGGBB", if not Windows'.
+    /// Settings › App Appearance: the accent color, "#RRGGBB", if not Windows'.
     pub accent: Option<String>,
     pub ribbon: Option<String>,
     pub dark_page: bool,
@@ -70,8 +70,6 @@ pub struct Settings {
     pub heading_styles: bool,
     /// Settings › Options: open the Document Editor pane at every start.
     pub document_editor: bool,
-    /// Settings › Options: show unsaved changes as a badge in the title bar.
-    pub unsaved_badge: bool,
     /// Settings › Options: Apply in Document Properties › Theme without asking first.
     pub no_document_theme_warning: bool,
     /// Settings › Options: blank room kept below the caret, in percent of the window.
@@ -120,7 +118,6 @@ impl Settings {
             explorer_width,
             heading_styles,
             document_editor,
-            unsaved_badge,
             no_document_theme_warning,
             cursor_space,
             paragraph_size,
@@ -157,7 +154,6 @@ impl Settings {
                 "explorer_width" => settings.explorer_width = value.parse().ok(),
                 "heading_styles" => settings.heading_styles = value == "1",
                 "document_editor" => settings.document_editor = value == "1",
-                "unsaved_badge" => settings.unsaved_badge = value == "1",
                 "no_document_theme_warning" => settings.no_document_theme_warning = value == "1",
                 "cursor_space" => settings.cursor_space = value.parse().ok(),
                 "paragraph_size" => settings.paragraph_size = value.parse().ok(),
@@ -190,7 +186,6 @@ impl Settings {
         }
         text += &format!("heading_styles={}\n", u8::from(self.heading_styles));
         text += &format!("document_editor={}\n", u8::from(self.document_editor));
-        text += &format!("unsaved_badge={}\n", u8::from(self.unsaved_badge));
         text += &format!(
             "no_document_theme_warning={}\n",
             u8::from(self.no_document_theme_warning)
@@ -303,7 +298,6 @@ mod tests {
             explorer_width: Some(360.0),
             heading_styles: true,
             document_editor: true,
-            unsaved_badge: true,
             no_document_theme_warning: true,
             cursor_space: Some(25),
             paragraph_size: Some(11.25),
@@ -317,7 +311,7 @@ mod tests {
     fn a_window_saves_only_what_it_changed() {
         let opened = Settings::default();
         let here = Settings {
-            unsaved_badge: true,
+            heading_styles: true,
             ..opened.clone()
         };
         // Another window has chosen a theme since this one opened.
@@ -329,7 +323,7 @@ mod tests {
             here.onto(&opened, saved),
             Settings {
                 theme: Some("Dark".into()),
-                unsaved_badge: true,
+                heading_styles: true,
                 ..opened
             }
         );

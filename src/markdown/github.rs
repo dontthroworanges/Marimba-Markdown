@@ -36,6 +36,8 @@ pub struct Converted {
     pub pictures: usize,
     pub html_pictures: usize,
     pub equations: usize,
+    /// Pictures left in standard Markdown (see `Switched::left`).
+    pub left: usize,
 }
 
 impl Converted {
@@ -99,7 +101,8 @@ pub fn github_to_sharepoint(document: &mut Document) -> Converted {
     }
     document.blocks = blocks;
     // All the pictures that can be are standard ones now.
-    done.pictures = switch_pictures(document, PictureSyntax::SharePoint).changed;
+    let pictures = switch_pictures(document, PictureSyntax::SharePoint);
+    (done.pictures, done.left) = (pictures.changed, pictures.left);
     done
 }
 
@@ -108,7 +111,7 @@ pub fn github_to_sharepoint_in_source(source: &str) -> (String, Converted) {
     let mut done = Converted::default();
     let text = rewrite(source, &mut done);
     let (text, pictures) = switch_pictures_in_source(&text, PictureSyntax::SharePoint);
-    done.pictures = pictures.changed;
+    (done.pictures, done.left) = (pictures.changed, pictures.left);
     (text, done)
 }
 
@@ -379,7 +382,10 @@ mod tests {
             "Text[^1]\n\n[^1]: ![A](a.png) $`x`$\n\n[^unused]: Nobody points here\n",
         ] {
             assert_eq!(serialize(&parse(page)), page);
-            assert_eq!(convert(page), (page.to_string(), Converted::default()));
+            // A picture in one is counted as left.
+            let (text, done) = convert(page);
+            assert_eq!(text, page);
+            assert_eq!(done, Converted { left: page.matches("![A]").count(), ..Converted::default() });
         }
     }
 
@@ -400,7 +406,7 @@ mod tests {
         assert_eq!(
             found,
             GitHubMarkdown {
-                convertible: Converted { pictures: 2, html_pictures: 1, equations: 1 },
+                convertible: Converted { pictures: 2, html_pictures: 1, equations: 1, left: 0 },
                 alerts: 2,
                 footnotes: 1,
             }
@@ -412,7 +418,7 @@ mod tests {
 
     #[test]
     fn html_pictures_change() {
-        let one = Converted { pictures: 1, html_pictures: 1, equations: 0 };
+        let one = Converted { pictures: 1, html_pictures: 1, equations: 0, left: 0 };
         for html in [
             "<img src=\"a.png\" alt=\"A dog\">",
             "<IMG width=300 alt='A dog' src=a.png />",

@@ -6,7 +6,7 @@
 //! MarimbaMarkdownPropTemplate: Contoso KB
 //! ```
 //!
-//! Document Properties › Properties Template › Apply sets it, and says which template it names.
+//! Document Properties › Custom properties › Apply sets it, and says which template it names.
 //! It is not shown with the other properties, and is not exported.
 
 use super::document_theme::{read_name, write_name};
