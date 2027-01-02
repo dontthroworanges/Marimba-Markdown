@@ -2265,6 +2265,26 @@ pub fn set_property(
         (Handle::FontIcon(control), PropertyId::FontIconGlyph, PropertyValue::Str(value)) => {
             control.SetGlyph(value).map_err(native_error)
         }
+        // kb-editor patch
+        (
+            Handle::FontIcon(control),
+            PropertyId::FontIconForeground,
+            PropertyValue::Brush(crate::Brush::Solid(color)),
+        ) => {
+            let brush = SolidColorBrush::new().map_err(native_error)?;
+            brush
+                .SetColor(bindings::Color {
+                    a: color.a,
+                    r: color.r,
+                    g: color.g,
+                    b: color.b,
+                })
+                .map_err(native_error)?;
+            control
+                .cast::<bindings::IconElement>()
+                .and_then(|icon| icon.SetForeground(&brush))
+                .map_err(native_error)
+        }
         (
             Handle::BitmapIcon(control),
             PropertyId::BitmapIconUriSource,
@@ -3497,6 +3517,10 @@ pub fn clear_property(handle: &Handle, property: PropertyId) -> Result<(), Runti
             .map_err(native_error),
         (Handle::FontIcon(_), PropertyId::FontIconGlyph) => dependency_object
             .ClearValue(&bindings::FontIcon::GlyphProperty().map_err(native_error)?)
+            .map_err(native_error),
+        // kb-editor patch
+        (Handle::FontIcon(_), PropertyId::FontIconForeground) => dependency_object
+            .ClearValue(&bindings::IconElement::ForegroundProperty().map_err(native_error)?)
             .map_err(native_error),
         (Handle::BitmapIcon(_), PropertyId::BitmapIconUriSource) => dependency_object
             .ClearValue(&bindings::BitmapIcon::UriSourceProperty().map_err(native_error)?)

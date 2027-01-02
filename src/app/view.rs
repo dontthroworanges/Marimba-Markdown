@@ -1326,7 +1326,7 @@ fn ribbon_icon(glyph: &str, enabled: bool) -> View {
     let Some((base, accent)) = icon_layers::layers(glyph) else {
         return fluent_icon(glyph, 20.0);
     };
-    let color = (enabled && !theme::high_contrast()).then_some(ThemeBrush::AccentText);
+    let color = (enabled && !theme::high_contrast()).then(|| theme::current().icon_accent());
     Grid::new()
         .width(20.0)
         .height(20.0)
@@ -1334,7 +1334,7 @@ fn ribbon_icon(glyph: &str, enabled: bool) -> View {
             FontIcon::new().glyph(base).width(20.0).height(20.0),
             FontIcon::new()
                 .glyph(accent)
-                .theme_foreground(color)
+                .foreground_optional(color)
                 .width(20.0)
                 .height(20.0),
         ))

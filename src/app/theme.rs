@@ -162,6 +162,42 @@ impl Palette {
 }
 
 impl Palette {
+    /// The colored part of the ribbon's two-color icons: the accent's hue, more vivid than the
+    /// accent, and neither so pale nor so dark that it passes for the rest of the icon, which is
+    /// in the text color. (WinUI's own accent text color is meant for reading, and is close to
+    /// white or black.) It still stands out from the ribbon, and from a button that is on.
+    pub fn icon_accent(&self) -> Color {
+        let (hue, saturation, lightness) = to_hsl(self.band);
+        // A gray accent stays gray; any other gets more color.
+        let saturation = if saturation < 0.15 {
+            saturation
+        } else {
+            saturation + (1.0 - saturation) * 0.5
+        };
+        let (ribbon, enough) = if self.dark {
+            (DARK_RIBBON, 4.5)
+        } else {
+            (LIGHT_RIBBON, 3.5)
+        };
+        let stands_out = |color: Color| {
+            contrast(color, ribbon) >= enough && contrast(color, self.active) >= 2.5
+        };
+        // From near the middle, where colors are most vivid, towards the text color until it
+        // stands out. In the dark theme a light accent starts from its own lightness, up to a limit.
+        let mut percent = if self.dark {
+            (lightness * 100.0).clamp(45.0, 70.0)
+        } else {
+            58.0
+        };
+        loop {
+            let color = from_hsl(hue, saturation, percent / 100.0);
+            if stands_out(color) || !(1.0..=99.0).contains(&percent) {
+                return color;
+            }
+            percent += if self.dark { 1.0 } else { -1.0 };
+        }
+    }
+
     /// Tells palettes apart, for view keys: a button keeps the colors it was made with, so a
     /// button that uses them is keyed by this and made again when the theme or accent changes.
     pub fn key(self) -> u64 {
@@ -353,7 +389,6 @@ pub fn window_handle(element: &windows_core::IUnknown) -> Result<isize> {
     Ok(id.value as isize)
 }
 
-/// Whether dark text reads better than white on `color` (the YIQ brightness test).
 /// A button filled with the accent color, as Word's Share button is: its fill, under the
 /// pointer, pressed, and its text, black or white, whichever reads on the accent.
 pub struct AccentButton {
@@ -380,9 +415,44 @@ impl Palette {
     }
 }
 
+/// Whether dark text reads better than white on `color` (the YIQ brightness test).
 fn is_light(color: Color) -> bool {
     let brightness = u32::from(color.r) * 299 + u32::from(color.g) * 587 + u32::from(color.b) * 114;
     brightness / 1000 > 150
+}
+
+/// The WCAG contrast ratio of two colors.
+fn contrast(one: Color, other: Color) -> f64 {
+    crate::accessibility::contrast([one.r, one.g, one.b], [other.r, other.g, other.b])
+}
+
+/// `color`'s hue (0–6, from red through green and blue), saturation and lightness (0–1).
+fn to_hsl(color: Color) -> (f64, f64, f64) {
+    let [r, g, b] = [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
+    let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+    let (lightness, range) = ((high + low) / 2.0, high - low);
+    if range == 0.0 {
+        return (0.0, 0.0, lightness);
+    }
+    let hue = if high == r {
+        ((g - b) / range).rem_euclid(6.0)
+    } else if high == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    };
+    (hue, range / (1.0 - (2.0 * lightness - 1.0).abs()), lightness)
+}
+
+/// The color `to_hsl` gives these values for.
+fn from_hsl(hue: f64, saturation: f64, lightness: f64) -> Color {
+    let reach = saturation * lightness.min(1.0 - lightness);
+    let channel = |offset: f64| {
+        let place = (offset + hue * 2.0) % 12.0;
+        let value = lightness - reach * (place - 3.0).min(9.0 - place).clamp(-1.0, 1.0);
+        (value * 255.0).round() as u8
+    };
+    Color::rgb(channel(0.0), channel(8.0), channel(4.0))
 }
 
 /// `color` with the given opacity (0 clear, 255 solid).
@@ -425,6 +495,37 @@ mod tests {
         assert_eq!(shade(blue, 0.0), blue);
         assert_eq!(shade(blue, 0.5), Color::rgb(0x80, 0xBC, 0xEA));
         assert_eq!(shade(blue, -0.5), Color::rgb(0x00, 0x3C, 0x6A));
+    }
+
+    #[test]
+    fn a_color_comes_back_from_its_hue_saturation_and_lightness() {
+        for (name, color) in ACCENTS {
+            let (hue, saturation, lightness) = to_hsl(color);
+            assert_eq!(from_hsl(hue, saturation, lightness), color, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_colored_part_of_an_icon_stands_out_with_every_accent() {
+        for (name, accent) in ACCENTS {
+            for dark in [false, true] {
+                let palette = Palette::new(dark, accent);
+                let (ribbon, text) = if dark {
+                    (DARK_RIBBON, DARK_TEXT)
+                } else {
+                    (LIGHT_RIBBON, LIGHT_TEXT)
+                };
+                let color = palette.icon_accent();
+                let on = |other| contrast(color, other);
+                let case = format!("{name}, dark: {dark}, {}", color_text(color));
+                // From the ribbon, from a button that is on, and from the rest of the icon.
+                assert!(on(ribbon) >= 3.5, "{case}: {} on the ribbon", on(ribbon));
+                assert!(on(palette.active) >= 2.5, "{case}: {} when on", on(palette.active));
+                assert!(on(text) >= 1.5, "{case}: {} from the text", on(text));
+                // No less colorful than the accent.
+                assert!(to_hsl(color).1 > to_hsl(accent).1 - 0.02, "{case}");
+            }
+        }
     }
 
     #[test]

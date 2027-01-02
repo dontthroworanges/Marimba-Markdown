@@ -175,6 +175,6 @@ The Markdown view is a plain text box on the same page. Switching to it sends th
 6. **More theme brushes**: `ThemeBrush` gains `SecondaryText`, `LayerBackground`, `Divider` and `Layer`, so the window chrome can follow light and dark themes on Mica.
 7. **`set_font_icon_setup`**: the app is called with each native `FontIcon` Reactor makes, which has no font family of its own, and gives it the Fluent icon font. `MenuItem::with_icon` takes a glyph of that font too, drawn as a `FontIcon`. (The icon font, `assets/FluentSystemIcons-Regular.ttf`, is copied beside the exe by `build.rs`.)
 8. **`set_app_colors`**: puts colors in the application's resources. The app sets `SystemAccentColor` and its shades there, for Settings › App Appearance › Accent color.
-9. **`FontIcon::theme_foreground`**: draws a font icon in a theme color. The ribbon's two-color icons are two glyphs, one over the other, the top one in the accent color. `tools/icon-accents.py` adds these glyphs to the icon font.
+9. **`FontIcon::foreground`**: draws a font icon in a color of its own, a theme brush or any color, as `TextBlock::foreground` does. The ribbon's two-color icons are two glyphs, one over the other, the top one in a vivid form of the accent color (`Palette::icon_accent`). `tools/icon-accents.py` adds these glyphs to the icon font.
 
 These patches are candidates to upstream to [microsoft/windows-rs](https://github.com/microsoft/windows-rs).
