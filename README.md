@@ -9,13 +9,6 @@ Marimba Markdown is a "What You See is What You Get" (WYSIWYG) visual text edito
 
 ![Image of Main Application Window](/assets/MarimbaMarkdownScreenshot.png)
 
-## Planned Features
-
-These planned features have yet to be explored so they may not be feasible to implement.
-
-- [ ] Local Document management and quick linking
-- [ ] Direct connection to SharePoint Document library
-
 ## Highlighted Features
 
 - Easy to use visual markdown editor that Microsoft WordPad/Word users will find familiar and comfortable.
@@ -30,6 +23,13 @@ These planned features have yet to be explored so they may not be feasible to im
 - Also exports to .docx, .odt, and .html with custom business styles (fonts and colors).
 - Close integration with Microsoft OneDrive and SharePoint.
 - Built in fast, modern, and memory safe Rust language with native Microsoft WinUI 3 interface.
+
+## Planned Features
+
+These planned features have yet to be explored so they may not be feasible to implement.
+
+- [ ] Local Document management and quick linking
+- [ ] Direct connection to SharePoint Document library
 
 ## Install
 
