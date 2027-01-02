@@ -1,7 +1,3 @@
----
-MarimbaMarkdownDictionary: WinUI; odt
----
-
 # Marimba Markdown
 
 > [!IMPORTANT]
